@@ -1,0 +1,36 @@
+name: Release Age
+
+# Fails when a pull request's package-lock.json adds a registry version
+# published less than .npmrc's min-release-age (3 days) ago. `npm ci` and
+# `npm install` from an in-sync lockfile both install the lockfile as written,
+# and npm's own min-release-age acts only when a version is being chosen, so
+# the lockfile is where a young version can be caught. Plain Node, no
+# dependencies, nothing installed.
+#
+# Dependabot's PRs are left to Dependabot, which applies the same window
+# itself (security updates excepted).
+
+on:
+  pull_request:
+
+concurrency:
+  group: release-age-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-age:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the lockfile against the quarantine
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          node scripts/check-release-age.cjs --base FETCH_HEAD

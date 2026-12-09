@@ -1,0 +1,42 @@
+# Keeps a family's copy up to date with Open Family Directory.
+#
+# Runs only in a family's own copy (made with the "Deploy to Vercel" button or by hand), never in the upstream
+# repository itself. Once a week, scripts/sync-upstream.sh fetches upstream's main branch. If the copy is up to
+# date, it stops. Otherwise it opens a pull request with the changes, which the family merges when ready; Vercel
+# deploys the merge. A family that wants updates without the pull request sets the repository variable
+# OFD_AUTO_MERGE to `true`: a change that merges cleanly is then pushed straight in, and only a conflicting one
+# waits as a pull request. GitHub does not let this job's token change workflow files, so an update that touches
+# .github/workflows opens an issue with the one command to run instead.
+name: Updates from Open Family Directory
+
+on:
+  schedule:
+    - cron: '17 9 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository != 'Eg0ld/open-family-directory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Take upstream's changes
+        env:
+          UPSTREAM: https://github.com/Eg0ld/open-family-directory.git
+          BASE: ${{ github.event.repository.default_branch }}
+          AUTO_MERGE: ${{ vars.OFD_AUTO_MERGE }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/sync-upstream.sh

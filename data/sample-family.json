@@ -1,0 +1,84 @@
+{
+  "members": [
+    {
+      "id": "smith-john",
+      "firstName": "John",
+      "lastName": "Smith",
+      "gender": "male",
+      "birthDate": "1928-04-12",
+      "deathDate": "2009-11-03",
+      "birthPlace": "Springfield, USA",
+      "biography": "Founder of the family line. A carpenter who built the family home that still stands today.",
+      "spouseId": "smith-mary",
+      "marriageDate": "1951-06-17"
+    },
+    {
+      "id": "smith-mary",
+      "firstName": "Mary",
+      "middleName": "Anne",
+      "lastName": "Smith",
+      "maidenName": "Walker",
+      "gender": "female",
+      "birthDate": "1931-09-25",
+      "deathDate": "2015-02-14",
+      "birthPlace": "Riverton, USA",
+      "biography": "Matriarch of the family, known for her garden and Sunday dinners.",
+      "spouseId": "smith-john",
+      "marriageDate": "1951-06-17"
+    },
+    {
+      "id": "smith-james",
+      "firstName": "James",
+      "lastName": "Smith",
+      "gender": "male",
+      "birthDate": "1955-03-08",
+      "birthPlace": "Springfield, USA",
+      "biography": "Eldest son of John and Mary. A schoolteacher for over thirty years.",
+      "spouseId": "smith-linda",
+      "parentIds": ["smith-john", "smith-mary"],
+      "marriageDate": "1980-08-23"
+    },
+    {
+      "id": "smith-linda",
+      "firstName": "Linda",
+      "lastName": "Smith",
+      "maidenName": "Carter",
+      "gender": "female",
+      "birthDate": "1957-12-01",
+      "birthPlace": "Lakeview, USA",
+      "spouseId": "smith-james",
+      "marriageDate": "1980-08-23"
+    },
+    {
+      "id": "smith-susan",
+      "firstName": "Susan",
+      "lastName": "Brown",
+      "maidenName": "Smith",
+      "gender": "female",
+      "birthDate": "1958-07-19",
+      "birthPlace": "Springfield, USA",
+      "biography": "Daughter of John and Mary. A nurse and avid traveler.",
+      "spouseName": "Robert Brown",
+      "parentIds": ["smith-john", "smith-mary"]
+    },
+    {
+      "id": "smith-emma",
+      "firstName": "Emma",
+      "lastName": "Smith",
+      "gender": "female",
+      "birthDate": "1985-05-30",
+      "birthPlace": "Springfield, USA",
+      "biography": "Granddaughter of the founders, child of James and Linda.",
+      "parentIds": ["smith-james", "smith-linda"]
+    },
+    {
+      "id": "smith-michael",
+      "firstName": "Michael",
+      "lastName": "Smith",
+      "gender": "male",
+      "birthDate": "1988-10-14",
+      "birthPlace": "Springfield, USA",
+      "parentIds": ["smith-james", "smith-linda"]
+    }
+  ]
+}

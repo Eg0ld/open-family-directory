@@ -1,0 +1,53 @@
+name: Cleanup PR Caches
+
+# Actions cache is charged against a 2 GB/month ACCOUNT-wide allowance
+# (shared with every other repo on the account), and each CI run stores a
+# ~245 MB node_modules cache scoped to its own ref. A PR's caches are keyed
+# to `refs/pull/<n>/merge` and outlive the PR — nothing reclaims them when it
+# merges, so every PR permanently cost a quarter-gigabyte.
+#
+# That is what exhausted the allowance (GitHub notified at 100% on
+# 2026-08-07): this repo alone held 2,448 MB in 11 caches, ten of which were
+# per-PR copies of the same node_modules, most for long-merged PRs.
+#
+# Deleting a cache is safe — it only means the next run on that ref
+# repopulates it — and these refs are dead the moment the PR closes.
+# main/preview caches are deliberately untouched: they're hot and are what
+# actually keeps CI fast.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write # required to delete caches
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete caches for this PR's ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          echo "Reclaiming caches for $PR_REF"
+          # --paginate: a busy PR can hold several caches (one per distinct
+          # lockfile hash across its lifetime), not just one.
+          ids=$(gh api "repos/$REPO/actions/caches" --paginate \
+                  -q ".actions_caches[] | select(.ref == \"$PR_REF\") | .id" || true)
+          if [ -z "$ids" ]; then
+            echo "No caches for this ref."
+            exit 0
+          fi
+          for id in $ids; do
+            # || true: a cache can be evicted by GitHub's own LRU between the
+            # list and the delete. That's the outcome we wanted anyway, so it
+            # must not fail the job.
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null 2>&1 \
+              && echo "  deleted cache $id" || echo "  cache $id already gone"
+          done

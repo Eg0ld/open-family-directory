@@ -1,0 +1,53 @@
+name: Smoke
+
+# Builds the app, starts it and requests its main pages (scripts/smoke.mjs):
+# the sign-in page renders on the server (200, not an error page), a signed-out
+# visit to /admin is sent to it, /api/family without a token is a 401, and the
+# server logs no error. Nothing else here renders a page: Levi's every page
+# answered 500 from 2026-10-24 to 10-27 (a firebase major split the client
+# across two @firebase/app) while its type check stayed green (B129).
+#
+# The Firebase values are placeholders: the SDK only needs them present to
+# start, this build is never deployed, and with no secrets the job runs on
+# Dependabot's PRs too.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: smoke-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      # Before the install, from package-lock.json: the firebase client must
+      # reach one @firebase/app (firebase-admin's own copy is not counted).
+      - name: One @firebase/app in the firebase client
+        run: node scripts/check-one-firebase.mjs
+      - run: npm ci --no-audit
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: smoke-test-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: smoke-test.invalid
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: smoke-test
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: smoke-test.invalid
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '0'
+          NEXT_PUBLIC_FIREBASE_APP_ID: smoke-test
+      - name: Start the build and request the main pages
+        run: node scripts/smoke.mjs
