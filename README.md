@@ -2,6 +2,20 @@
 
 An open-source, **family-agnostic** directory and family-tree app built with Next.js, Firebase, and Tailwind CSS. Plug in your own family's data, set your branding in one file, and deploy for free on your own infrastructure — or run it as a managed multi-tenant service.
 
+## Screenshots
+
+These use a made-up family, with drawn portraits.
+
+![The family tree, one column per generation, with each couple's children opened beside them](docs/screenshots/family-tree.jpg)
+
+| A member's profile | Find Relationship |
+|---|---|
+| ![A profile with dates, birthplace, biography, spouse and parents](docs/screenshots/profile.jpg) | ![Two members chosen and how they are related](docs/screenshots/find-relationship.jpg) |
+
+| The admin's member list | On a phone |
+|---|---|
+| ![The admin tabs and the member list with Edit and Delete](docs/screenshots/admin-members.jpg) | ![The family tree on a phone](docs/screenshots/phone-tree.jpg) |
+
 ## Features
 
 - **Family tree** organized by lineage (founders → descendants), with profiles, photos, biographies, spouse/parent relationships.
