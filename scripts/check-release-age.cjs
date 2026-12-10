@@ -7,9 +7,7 @@
  *   node scripts/check-release-age.cjs --base FETCH_HEAD
  *   node scripts/check-release-age.cjs --all            # every locked package
  *
- * Copied from Eg0ld/ketubah-designer (scripts/check-release-age.js and
- * scripts/lib/releaseAge.js, 2026-10-04); keep the copies in step. `.cjs` so
- * it runs the same whatever package.json's "type" says.
+ * `.cjs` so it runs the same whatever package.json's "type" says.
  *
  * Why the lockfile and not npm: see scripts/lib/releaseAge.cjs. In short,
  * `npm ci` (every CI job) and `npm install` from an in-sync lockfile both

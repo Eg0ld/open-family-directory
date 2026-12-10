@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Smoke test (B129): start the BUILT app and request its main pages.
+ * Smoke test: start the BUILT app and request its main pages.
  *
  *   npm run build && node scripts/smoke.mjs
  *
- * Levi answered 500 on every page from 2026-10-24 to 10-27 (a Firebase major
- * broke the server render) and nothing noticed for three and a half days:
- * type checks and unit tests never render a page. This does. It starts the
+ * Type checks and unit tests never render a page, so a broken server render
+ * (every page answering 500) passes them. This does. It starts the
  * production build, then every address in CHECKS answers the status it
  * should (a page with HTML that is not an error page, a redirect to the right
  * place, an API refusing a caller with no credentials), and the server prints

@@ -2,9 +2,8 @@
 """privacy-check: what a push or pull request adds, checked against a list of hashed private values.
 
 Runs in GitHub Actions on every push and pull request (privacy.yml beside it), so a commit from any machine or agent
-is checked, not only penguin's. The list comes from the PRIVACY_HASHES secret, which make-secrets.py writes per repo
-from the lists outside every repo; this file and the repo hold no value, not even hashed. Findings name the label,
-the file and the line, never the text.
+is checked. The list comes from the PRIVACY_HASHES secret, written per repo from lists kept outside every repo; this
+file and the repo hold no value, not even hashed. Findings name the label, the file and the line, never the text.
 
   privacy-check.py --range BASE..HEAD     added lines, commit messages, author and committer names and emails
   privacy-check.py --text FILE            one file (to try a list locally)
