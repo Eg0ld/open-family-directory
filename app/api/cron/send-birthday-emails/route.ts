@@ -1,9 +1,8 @@
 import { NextRequest } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
 // Cron is a system-triggered job with no request tenant, so it uses the
-// default database directly. In managed mode the cron logic needs to loop
-// over the tenants/* collection and run for each tenant's database — see
-// the project plan for the Phase 3 follow-up.
+// default database directly. It does not loop over the tenants/* collection,
+// so in managed mode no other tenant's database gets a run.
 import { adminDb } from '@/lib/firebase/admin';
 import { sendEmail } from '@/lib/email/smtp';
 import { createBirthdayEmailHTML, createBirthdayEmailText } from '@/lib/email/templates';

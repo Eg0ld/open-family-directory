@@ -39,7 +39,7 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: '/language:${{ matrix.language }}'
-          # Code scanning is not enabled on this private repo, so the upload
-          # failed every run ("Code scanning is not enabled for this
+          # Code scanning is not enabled on this private repo, so an upload
+          # would fail every run ("Code scanning is not enabled for this
           # repository"). The analysis itself still runs.
           upload: false

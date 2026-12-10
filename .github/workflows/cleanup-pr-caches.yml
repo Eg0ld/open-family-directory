@@ -4,11 +4,8 @@ name: Cleanup PR Caches
 # (shared with every other repo on the account), and each CI run stores a
 # ~245 MB node_modules cache scoped to its own ref. A PR's caches are keyed
 # to `refs/pull/<n>/merge` and outlive the PR — nothing reclaims them when it
-# merges, so every PR permanently cost a quarter-gigabyte.
-#
-# That is what exhausted the allowance (GitHub notified at 100% on
-# 2026-08-07): this repo alone held 2,448 MB in 11 caches, ten of which were
-# per-PR copies of the same node_modules, most for long-merged PRs.
+# merges, so without this every PR would permanently cost a quarter-gigabyte,
+# and a handful of per-PR copies of the same node_modules fill the allowance.
 #
 # Deleting a cache is safe — it only means the next run on that ref
 # repopulates it — and these refs are dead the moment the PR closes.

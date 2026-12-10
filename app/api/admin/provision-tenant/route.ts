@@ -205,7 +205,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Per-tenant admin claim. The API layer also reads users/{uid}.role from the
-  // tenant DB, but firestore.rules now genuinely enforces this claim shape
+  // tenant DB, but firestore.rules also enforces this claim shape
   // (tenantRoles[database] == 'admin') so direct-client reads are tenant-scoped.
   await auth.setCustomUserClaims(uid, { tenantRoles: { [familyId]: 'admin' } });
 

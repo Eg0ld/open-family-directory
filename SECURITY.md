@@ -1,6 +1,5 @@
 # Security Documentation
 
-> **Last Updated:** December 2024
 > **Security Model:** Firebase Auth + CSRF + Redis Rate Limiting
 
 This document explains how security works in the Open Family Directory application. It's intended for developers and security auditors.

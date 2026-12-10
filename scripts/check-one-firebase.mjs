@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fails when the Firebase client SDK is split across two versions of
- * @firebase/app (B129).
+ * @firebase/app.
  *
  *   node scripts/check-one-firebase.mjs
  *
@@ -9,15 +9,14 @@
  * registries: firebase/auth and the rest register with one, getAuth() looks
  * in the other, and every render that touches Firebase fails. A firebase
  * major whose own @firebase/app is newer than the one its sub-packages were
- * hoisted onto does exactly that: Levi answered 500 on every page from
- * 2026-10-24 to 10-27 with type checks and unit tests green, and the same
- * split was found on 10-31 in rat-a-tat-cat #134 (firebase 13.0.0: 0.16.3
- * beside 0.16.2) and open-family-directory #39 (13.1.0: 0.16.4 beside 0.16.2).
+ * hoisted onto does exactly that (firebase 13.0.0: 0.16.3 beside 0.16.2;
+ * 13.1.0: 0.16.4 beside 0.16.2), and every page answers 500 while type checks
+ * and unit tests stay green.
  *
  * Only copies reached through `firebase` count. firebase-admin carries its
- * own (@firebase/database-compat's), which the client never loads: Levi's
- * main, answering 200, has 0.16.3 there beside the client's 0.16.2. Those are
- * listed, not failed. A project without the client SDK passes.
+ * own (@firebase/database-compat's), which the client never loads, so a
+ * different version there is harmless. Those are listed, not failed. A
+ * project without the client SDK passes.
  *
  * Reads `npm ls @firebase/app --all --json --package-lock-only`: the tree
  * package-lock.json describes, which is exactly what `npm ci` and Vercel

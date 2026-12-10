@@ -7,8 +7,8 @@
  * `npm audit fix`). `npm ci`, which every CI job runs, chooses nothing: it
  * installs package-lock.json exactly as written, and does not look at a
  * locked version's age. Nor does plain `npm install` from an in-sync
- * lockfile, which is Vercel's default install command (measured 2026-10-04
- * with npm 11.21.0: both installed a locked 2.2-day-old version). And older
+ * lockfile, which is Vercel's default install command (with npm 11.21.0,
+ * both install a locked 2.2-day-old version). And older
  * npm ignores the key: npm 10, which Node 22 bundles (on Vercel too), without
  * a word; npm 11 before 11.10 with a warning. So a version younger than the
  * window gets installed whenever the lockfile was written by an older npm,

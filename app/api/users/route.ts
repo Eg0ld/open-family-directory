@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       familyMemberId,
     } = body;
 
-    // Validate required fields (password no longer required - users self-register)
+    // Validate required fields (no password: users self-register)
     if (!email || !firstName || !lastName) {
       return Response.json(
         { error: 'Missing required fields: email, firstName, lastName' },

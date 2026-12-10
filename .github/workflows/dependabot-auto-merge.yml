@@ -55,8 +55,7 @@ jobs:
 
       # Auto-merge stays armed across later pushes. If Dependabot rewrites the
       # PR (a group that now carries a major, say), the step above is skipped,
-      # so switch off any auto-merge an earlier run armed, including the old
-      # "security updates (any version)" step that this file used to have.
+      # so switch off any auto-merge an earlier run armed.
       # !cancelled() makes this run when fetch-metadata failed too.
       - name: Disarm auto-merge for anything not eligible
         if: ${{ !cancelled() && steps.merge.outcome != 'success' }}

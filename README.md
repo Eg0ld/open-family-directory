@@ -90,7 +90,7 @@ this repository, only in copies.
 The app reads `NEXT_PUBLIC_DEPLOYMENT_MODE`:
 
 - **`self-host`** (default) — a single family on its own Firebase project (free default database). This is what the Quick Start above sets up.
-- **`managed`** — multi-tenant: many families served from one deployment, each isolated in its own Firestore database, routed by subdomain. (In progress — see the project plan.)
+- **`managed`** — multi-tenant: many families served from one deployment, each isolated in its own Firestore database, routed by subdomain. Not finished: the monthly cron runs only for the default database.
 
 ## Environment variables
 

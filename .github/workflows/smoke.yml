@@ -3,9 +3,9 @@ name: Smoke
 # Builds the app, starts it and requests its main pages (scripts/smoke.mjs):
 # the sign-in page renders on the server (200, not an error page), a signed-out
 # visit to /admin is sent to it, /api/family without a token is a 401, and the
-# server logs no error. Nothing else here renders a page: Levi's every page
-# answered 500 from 2026-10-24 to 10-27 (a firebase major split the client
-# across two @firebase/app) while its type check stayed green (B129).
+# server logs no error. Nothing else here renders a page: the type check stays
+# green while every page answers 500 (as when a firebase major splits the
+# client across two @firebase/app).
 #
 # The Firebase values are placeholders: the SDK only needs them present to
 # start, this build is never deployed, and with no secrets the job runs on
