@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { authFetch } from '@/lib/api-client';
 import MemberCombobox from '@/components/ui/MemberCombobox';
 import type { User, FamilyMember } from '@/types';
+import { deathDateLabel, deceasedMatchFor, type DeceasedMatch } from '@/lib/admin/deceasedAccounts';
 
 export default function UserManagement() {
   const [users, setUsers] = useState<User[]>([]);
@@ -12,6 +13,7 @@ export default function UserManagement() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [onlyDeceased, setOnlyDeceased] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
     firstName: '',
@@ -232,11 +234,22 @@ export default function UserManagement() {
   const mailingListCount = users.filter(u => u.mailingList).length;
   const accountCount = users.filter(u => u.hasAccount).length;
 
+  // Accounts that belong to a member who has passed away, for an admin to review and remove.
+  const deceasedByUser = useMemo(() => {
+    const map = new Map<string, DeceasedMatch>();
+    for (const user of users) {
+      const match = deceasedMatchFor(user, familyMembers);
+      if (match) map.set(user.id, match);
+    }
+    return map;
+  }, [users, familyMembers]);
+
   // Filter users by search query
   const filteredUsers = useMemo(() => {
-    if (!searchQuery.trim()) return users;
+    const shown = onlyDeceased ? users.filter((user) => deceasedByUser.has(user.id)) : users;
+    if (!searchQuery.trim()) return shown;
     const query = searchQuery.toLowerCase().trim();
-    return users.filter(user => {
+    return shown.filter(user => {
       const fullName = `${user.firstName} ${user.middleName || ''} ${user.lastName}`.toLowerCase().replace(/\s+/g, ' ').trim();
       const firstName = user.firstName.toLowerCase();
       const lastName = user.lastName.toLowerCase();
@@ -250,7 +263,7 @@ export default function UserManagement() {
              email2.includes(query) ||
              email3.includes(query);
     });
-  }, [users, searchQuery]);
+  }, [users, searchQuery, onlyDeceased, deceasedByUser]);
 
   function getLinkedFamilyMemberName(familyMemberId?: string) {
     if (!familyMemberId) return null;
@@ -340,6 +353,19 @@ export default function UserManagement() {
           </div>
         ) : (
           <div className="space-y-3">
+            {(deceasedByUser.size > 0 || onlyDeceased) && (
+              <div className="flex items-center justify-between gap-3 flex-wrap bg-gray-100 border border-gray-300 rounded-lg px-4 py-2">
+                <p className="text-sm font-ui text-gray-700">
+                  {deceasedByUser.size} account{deceasedByUser.size === 1 ? '' : 's'} belong{deceasedByUser.size === 1 ? 's' : ''} to members who have passed away.
+                </p>
+                <button
+                  onClick={() => setOnlyDeceased(!onlyDeceased)}
+                  className="px-3 py-1 rounded-lg text-sm font-ui font-semibold bg-white border border-gray-400 text-gray-700 hover:bg-gray-200"
+                >
+                  {onlyDeceased ? 'Show all accounts' : 'Show only these'}
+                </button>
+              </div>
+            )}
             {filteredUsers.map((user) => (
               <div key={user.id} className="bg-amber-50 border border-accent/30 rounded-lg p-4">
                 <div className="flex items-start justify-between">
@@ -376,6 +402,17 @@ export default function UserManagement() {
                       >
                         {user.mailingList ? 'On Mailing List' : 'Not on List'}
                       </button>
+                      {deceasedByUser.has(user.id) && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-xs font-ui font-semibold bg-gray-700 text-white"
+                          title={deceasedByUser.get(user.id)!.how === 'name'
+                            ? `Not linked: a family member with this name, ${deceasedByUser.get(user.id)!.name}, passed away. Check it is the same person before removing.`
+                            : `Linked to ${deceasedByUser.get(user.id)!.name}, who passed away.`}
+                        >
+                          Passed away {deathDateLabel(deceasedByUser.get(user.id)!.deathDate)}
+                          {deceasedByUser.get(user.id)!.how === 'name' ? ' (name match, check before removing)' : ''}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-text/70 font-ui">{user.email}</p>
                     {(user.email2 || user.email3) && (
