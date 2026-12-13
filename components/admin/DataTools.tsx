@@ -1,55 +1,42 @@
 'use client';
 
-import { useState } from 'react';
-import MissingInfoMembers from './MissingInfoMembers';
-import UserMemberLinker from './UserMemberLinker';
-import AuditLogs from './AuditLogs';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { DATA_TOOLS } from '@/lib/screens';
 
-type DataToolsTab = 'missing-info' | 'linking' | 'audit-logs';
-
-export default function DataTools() {
-  const [activeTab, setActiveTab] = useState<DataToolsTab>('missing-info');
+/**
+ * Data Tools: the sub-tab bar, and the tool the address names below it
+ * (`children`, from app/(directory)/admin/tools/<tool>/page.tsx). Each tool
+ * has its own address, /admin/tools/<tool>; the list is in lib/screens.ts.
+ */
+export default function DataTools({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
 
   return (
     <div className="space-y-6">
       {/* Sub-tabs for Data Tools */}
       <div className="flex gap-2 border-b border-gray-200 pb-2 flex-wrap">
-        <button
-          onClick={() => setActiveTab('missing-info')}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === 'missing-info'
-              ? 'bg-primary text-white'
-              : 'bg-gray-100 text-text/70 hover:text-text hover:bg-gray-200'
-          }`}
-        >
-          Missing Info
-        </button>
-        <button
-          onClick={() => setActiveTab('linking')}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === 'linking'
-              ? 'bg-primary text-white'
-              : 'bg-gray-100 text-text/70 hover:text-text hover:bg-gray-200'
-          }`}
-        >
-          User-Family Linking
-        </button>
-        <button
-          onClick={() => setActiveTab('audit-logs')}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === 'audit-logs'
-              ? 'bg-primary text-white'
-              : 'bg-gray-100 text-text/70 hover:text-text hover:bg-gray-200'
-          }`}
-        >
-          Audit Logs
-        </button>
+        {DATA_TOOLS.map((tool) => {
+          const active = pathname === tool.path;
+          return (
+            <Link
+              key={tool.key}
+              href={tool.path}
+              aria-current={active ? 'page' : undefined}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-primary text-white'
+                  : 'bg-gray-100 text-text/70 hover:text-text hover:bg-gray-200'
+              }`}
+            >
+              {tool.label}
+            </Link>
+          );
+        })}
       </div>
 
       {/* Content */}
-      {activeTab === 'missing-info' && <MissingInfoMembers />}
-      {activeTab === 'linking' && <UserMemberLinker />}
-      {activeTab === 'audit-logs' && <AuditLogs />}
+      {children}
     </div>
   );
 }

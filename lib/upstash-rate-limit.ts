@@ -11,13 +11,23 @@
  *    - UPSTASH_REDIS_REST_URL
  *    - UPSTASH_REDIS_REST_TOKEN
  *
- * If Upstash is not configured, falls back to in-memory rate limiting
- * (logs a warning in production).
+ * If Upstash is not configured, standard/admin limits fall back to in-memory
+ * rate limiting (logs a warning in production). In production the auth and
+ * sensitive tiers instead fail closed with a 503, because an in-memory limit
+ * does not hold across serverless instances.
+ *
+ * If Upstash is configured but FAILS (quota, network), standard/admin requests
+ * go through unlimited and auth/sensitive answer 503: see lib/rate-limit-core.ts.
+ *
+ * analytics is off: it costs extra Redis commands on every request, including
+ * every anonymous one, and nothing reads it.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
+import { decideRateLimit, replyFor, type RateLimitResult, type RateLimitTier } from './rate-limit-core';
+import { familyConfig } from '@/family.config';
 
 // Configuration
 // Supports both Vercel KV integration (KV_*) and direct Upstash (UPSTASH_*)
@@ -46,8 +56,15 @@ if (isUpstashConfigured) {
   });
 }
 
-// App-specific prefix for sharing Redis across multiple apps
-const APP_PREFIX = process.env.RATE_LIMIT_PREFIX || 'ofd';
+// App-specific prefix for sharing Redis across multiple apps: RATE_LIMIT_PREFIX,
+// else the deployment's appSlug (family.config.ts).
+const APP_PREFIX = (process.env.RATE_LIMIT_PREFIX || '').trim() || familyConfig.appSlug;
+export const REDIS_APP_PREFIX = APP_PREFIX;
+
+/** The shared Redis client, or null when Upstash is not configured. */
+export function getRedis(): Redis | null {
+  return redis;
+}
 
 // Create rate limiters with different configurations
 
@@ -59,7 +76,7 @@ export const standardRateLimiter = isUpstashConfigured
   ? new Ratelimit({
       redis: redis!,
       limiter: Ratelimit.slidingWindow(100, '1 m'),
-      analytics: true,
+      analytics: false,
       prefix: `${APP_PREFIX}:ratelimit:standard`,
     })
   : null;
@@ -72,7 +89,7 @@ export const authRateLimiter = isUpstashConfigured
   ? new Ratelimit({
       redis: redis!,
       limiter: Ratelimit.slidingWindow(10, '1 m'),
-      analytics: true,
+      analytics: false,
       prefix: `${APP_PREFIX}:ratelimit:auth`,
     })
   : null;
@@ -85,7 +102,7 @@ export const adminRateLimiter = isUpstashConfigured
   ? new Ratelimit({
       redis: redis!,
       limiter: Ratelimit.slidingWindow(30, '1 m'),
-      analytics: true,
+      analytics: false,
       prefix: `${APP_PREFIX}:ratelimit:admin`,
     })
   : null;
@@ -98,31 +115,51 @@ export const sensitiveRateLimiter = isUpstashConfigured
   ? new Ratelimit({
       redis: redis!,
       limiter: Ratelimit.slidingWindow(5, '1 m'),
-      analytics: true,
+      analytics: false,
       prefix: `${APP_PREFIX}:ratelimit:sensitive`,
     })
   : null;
 
 /**
- * Get client identifier from request
+ * Geocoder: one request per second for the WHOLE app, as OpenStreetMap's
+ * Nominatim policy requires. A token bucket of size 1 refilling once a second
+ * never lets two requests through inside the same second, across instances.
+ * Used by lib/geo/server.ts with blockUntilReady, not by applyRateLimit.
  */
-export function getClientIdentifier(request: NextRequest): string {
-  // Prefer the platform-trusted client IP. Vercel sets `x-vercel-forwarded-for`
-  // to the real client address and it CANNOT be spoofed by the client (the edge
-  // overwrites it). `x-forwarded-for` is partly client-controlled — the
-  // left-most entry is whatever the client sent — so an attacker can rotate it
-  // to dodge per-IP limits. When we must fall back to XFF we therefore take the
-  // RIGHT-most hop (appended by the trusted proxy), not the left-most.
-  const vercelIp = request.headers.get('x-vercel-forwarded-for');
-  if (vercelIp) {
-    return vercelIp.split(',')[0].trim();
+export const geocoderRateLimiter = isUpstashConfigured
+  ? new Ratelimit({
+      redis: redis!,
+      limiter: Ratelimit.tokenBucket(1, '1 s', 1),
+      prefix: `${APP_PREFIX}:ratelimit:geocoder`,
+    })
+  : null;
+
+/**
+ * Get client identifier from request.
+ *
+ * SECURITY: The leftmost value of a client-supplied `x-forwarded-for` header is
+ * attacker-controlled — rotating it gives a fresh rate-limit bucket per request
+ * and defeats throttling. On Vercel the platform sets `x-vercel-forwarded-for`
+ * (and the rightmost hop of `x-forwarded-for`) to the real client IP, which the
+ * client cannot forge. Prefer those trusted values and never trust the leftmost
+ * client-appended XFF entry.
+ */
+export function getClientIdentifier(request: { headers: Headers }): string {
+  // 1. Vercel-managed header — set by the platform, not client-spoofable.
+  const vercelForwardedFor = request.headers.get('x-vercel-forwarded-for');
+  if (vercelForwardedFor) {
+    // Vercel puts the real client IP as the first (and only platform-trusted) entry.
+    return vercelForwardedFor.split(',')[0].trim();
   }
 
+  // 2. `x-real-ip` is set by the proxy, not the client.
   const realIp = request.headers.get('x-real-ip');
   if (realIp) {
     return realIp.trim();
   }
 
+  // 3. Fallback: use the RIGHTMOST x-forwarded-for entry (closest trusted hop),
+  // not the leftmost client-appended one.
   const forwardedFor = request.headers.get('x-forwarded-for');
   if (forwardedFor) {
     const parts = forwardedFor.split(',').map((p) => p.trim()).filter(Boolean);
@@ -134,15 +171,7 @@ export function getClientIdentifier(request: NextRequest): string {
   return 'unknown-ip';
 }
 
-/**
- * Rate limit result
- */
-export interface RateLimitResult {
-  success: boolean;
-  limit: number;
-  remaining: number;
-  reset: number;
-}
+export type { RateLimitResult } from './rate-limit-core';
 
 // In-memory fallback store
 const inMemoryStore = new Map<string, { count: number; resetAt: number }>();
@@ -200,82 +229,33 @@ function checkInMemoryRateLimit(
   };
 }
 
+const LIMITERS: Record<RateLimitTier, Ratelimit | null> = {
+  standard: standardRateLimiter,
+  auth: authRateLimiter,
+  admin: adminRateLimiter,
+  sensitive: sensitiveRateLimiter,
+};
+
 /**
- * Apply rate limiting to a request
+ * Apply rate limiting to a request. `response` is the answer to send (429 or
+ * 503), or null to carry on. Never throws for an Upstash failure.
  */
 export async function applyRateLimit(
-  request: NextRequest,
-  type: 'standard' | 'auth' | 'admin' | 'sensitive' = 'standard'
+  request: { headers: Headers },
+  type: RateLimitTier = 'standard'
 ): Promise<{ response: NextResponse | null; result: RateLimitResult }> {
-  const identifier = getClientIdentifier(request);
-
-  const configs = {
-    standard: { limiter: standardRateLimiter, limit: 100, windowMs: 60000 },
-    auth: { limiter: authRateLimiter, limit: 10, windowMs: 60000 },
-    admin: { limiter: adminRateLimiter, limit: 30, windowMs: 60000 },
-    sensitive: { limiter: sensitiveRateLimiter, limit: 5, windowMs: 60000 },
+  const decision = await decideRateLimit({
+    tier: type,
+    identifier: getClientIdentifier(request),
+    limiter: LIMITERS[type],
+    isProduction: IS_PRODUCTION,
+    inMemory: checkInMemoryRateLimit,
+  });
+  const reply = replyFor(decision);
+  return {
+    response: reply ? NextResponse.json(reply.body, { status: reply.status, headers: reply.headers }) : null,
+    result: decision.result,
   };
-
-  const config = configs[type];
-
-  let result: RateLimitResult;
-
-  if (config.limiter) {
-    const upstashResult = await config.limiter.limit(identifier);
-    result = {
-      success: upstashResult.success,
-      limit: upstashResult.limit,
-      remaining: upstashResult.remaining,
-      reset: upstashResult.reset,
-    };
-  } else if (IS_PRODUCTION && (type === 'auth' || type === 'sensitive')) {
-    // In production the per-instance in-memory store does NOT throttle across
-    // Vercel's many concurrent instances, so it cannot be relied on to protect
-    // sensitive/auth endpoints (enumeration, secret-guessing). Fail CLOSED for
-    // these rather than silently allowing N× the intended limit.
-    return {
-      response: NextResponse.json(
-        {
-          error: 'Rate limiting unavailable',
-          message: 'This service is temporarily unavailable. Please try again later.',
-        },
-        { status: 503, headers: { 'Retry-After': '60' } }
-      ),
-      result: { success: false, limit: config.limit, remaining: 0, reset: Math.floor((Date.now() + config.windowMs) / 1000) },
-    };
-  } else {
-    result = checkInMemoryRateLimit(
-      `${type}:${identifier}`,
-      config.limit,
-      config.windowMs
-    );
-  }
-
-  if (!result.success) {
-    const retryAfter = Math.ceil((result.reset * 1000 - Date.now()) / 1000);
-
-    return {
-      response: NextResponse.json(
-        {
-          error: 'Too many requests',
-          message: 'Please slow down and try again later',
-          retryAfter,
-        },
-        {
-          status: 429,
-          headers: {
-            'Retry-After': String(retryAfter),
-            'X-RateLimit-Limit': String(result.limit),
-            'X-RateLimit-Remaining': '0',
-            'X-RateLimit-Reset': String(result.reset),
-          },
-        }
-      ),
-      result,
-    };
-  }
-
-  return { response: null, result };
 }
 
 /**

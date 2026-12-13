@@ -5,6 +5,7 @@ import { authFetch } from '@/lib/api-client';
 import EditMemberModal from '@/components/admin/EditMemberModal';
 import type { FamilyMember } from '@/types';
 import { parseLocalDate } from '@/lib/dates';
+import { isEnabled } from '@/family.config';
 
 export default function FamilyMemberManagement() {
   const [members, setMembers] = useState<FamilyMember[]>([]);
@@ -92,8 +93,8 @@ export default function FamilyMemberManagement() {
 
       showMessage('success', 'Family member deleted successfully');
       await loadMembers();
-    } catch (error: any) {
-      showMessage('error', error.message);
+    } catch (error) {
+      showMessage('error', error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
@@ -206,7 +207,7 @@ export default function FamilyMemberManagement() {
                         </p>
                         )}
                         {member.deathDate && (
-                          <p>🕯️ Died: {parseLocalDate(member.deathDate).toLocaleDateString()}</p>
+                          <p>🕯️ Died: {parseLocalDate(member.deathDate).toLocaleDateString()}{isEnabled('jewishCalendar') && member.deathAfterSunset ? ' (after sunset)' : ''}</p>
                         )}
                         {member.birthPlace && <p>📍 {member.birthPlace}</p>}
                         {(member.spouseId || member.spouseName) && (
@@ -219,7 +220,7 @@ export default function FamilyMemberManagement() {
                           ].join(', ')}</p>
                         )}
                         {member.biography && (
-                          <p className="mt-2 text-xs italic">"{member.biography.substring(0, 100)}..."</p>
+                          <p className="mt-2 text-xs italic">&quot;{member.biography.substring(0, 100)}...&quot;</p>
                         )}
                       </div>
                     </div>

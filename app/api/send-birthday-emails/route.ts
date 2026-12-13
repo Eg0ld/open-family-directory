@@ -1,11 +1,23 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { sendEmail } from '@/lib/email/smtp';
-import { createBirthdayEmailHTML, createBirthdayEmailText } from '@/lib/email/templates';
+import { createBirthdayEmailHTML } from '@/lib/email/templates';
+import { resolveEmailTemplate } from '@/lib/email/templateSettings';
 import { requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
-import type { FamilyMember, User, BirthdayInfo, SMTPConfig } from '@/types';
-import { familyConfig } from '@/family.config';
+import { auditAction } from '@/lib/audit-log';
+import { getYahrzeitsInMonth } from '@/lib/yahrzeit';
+import { defaultFromName, isEnabled } from '@/family.config';
+import { deliverToAll, monthKey, runStatus, type DeliveryCounts } from '@/lib/email/delivery';
+import { firestoreLedger, startSendLog } from '@/lib/email/deliveryStore';
+import { mailingListRecipients } from '@/lib/email/recipients';
+import { sendGate } from '@/lib/email/sendConfirm';
+import { sendRunReport, type RunReport } from '@/lib/email/runReport';
+import { findNotReached } from '@/lib/email/bounces';
+import { sesAccessFromEnv } from '@/lib/email/sesApi';
+import type { FamilyMember, BirthdayInfo, SMTPConfig } from '@/types';
+import { featureOff } from '@/lib/feature-gate';
 import { parseLocalDate, ageOnNextBirthday } from '@/lib/dates';
 
 export const runtime = 'nodejs';
@@ -17,6 +29,9 @@ const MONTH_NAMES = [
 
 // POST - Send birthday emails (Admin only)
 export async function POST(request: NextRequest) {
+  const off = featureOff('email');
+  if (off) return off;
+
   // Apply rate limiting (sensitive for email sending)
   const { response: rateLimitResponse } = await applyRateLimit(request, 'sensitive');
   if (rateLimitResponse) return rateLimitResponse;
@@ -28,6 +43,12 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { month } = body; // month is 0-11 (JavaScript month index)
+    if (!Number.isInteger(month) || month < 0 || month > 11) {
+      return Response.json(
+        { error: 'month must be a whole number from 0 (January) to 11 (December)' },
+        { status: 400 }
+      );
+    }
 
     // Get SMTP configuration from environment
     const smtpConfig: SMTPConfig = {
@@ -35,7 +56,7 @@ export async function POST(request: NextRequest) {
       port: parseInt(process.env.SMTP_PORT || '587'),
       user: process.env.SMTP_USER || '',
       password: process.env.SMTP_PASSWORD || '',
-      fromName: process.env.SMTP_FROM_NAME || familyConfig.siteName,
+      fromName: process.env.SMTP_FROM_NAME || defaultFromName(),
       fromEmail: process.env.SMTP_FROM_EMAIL || '',
       replyToEmail: process.env.SMTP_REPLY_TO_EMAIL || '',
       replyToName: process.env.SMTP_REPLY_TO_NAME || '',
@@ -50,15 +71,15 @@ export async function POST(request: NextRequest) {
     }
 
     // Get all family members from Firestore
-    const db = await getRequestDb();
-    const membersSnapshot = await db.collection('familyMembers').get();
-    const members: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
+    const members: FamilyMember[] = membersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       id: doc.id,
       ...doc.data(),
     })) as FamilyMember[];
 
     // Get birthdays for the specified month
     // Excludes members with placeholder dates (January 1st) indicating unknown exact birthday
+    // Deceased members are included, marked "In Loving Memory" with their years
     const birthdays: BirthdayInfo[] = members
       .filter(member => {
         if (!member.birthDate) return false;
@@ -86,12 +107,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get all users subscribed to mailing list
-    const usersSnapshot = await db.collection('users').where('mailingList', '==', true).get();
-    const recipients: User[] = usersSnapshot.docs.map((doc: any) => ({
-      id: doc.id,
-      ...doc.data(),
-    })) as User[];
+    // Everyone on the mailing list with a usable address (lib/email/recipients.ts,
+    // the same list the cron sends to and the test send counts).
+    const { recipients, withoutEmail } = await mailingListRecipients(adminDb);
 
     if (recipients.length === 0) {
       return new Response(
@@ -100,149 +118,166 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // The "Are you sure?" step (lib/email/sendConfirm.ts): the screen asks for
+    // the count first, and a send must carry the count the admin confirmed.
+    const gate = sendGate(body, recipients.length);
+    if (gate.kind === 'count') {
+      return new Response(
+        JSON.stringify({ recipients: recipients.length, withoutEmail, month }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (gate.kind === 'refuse') {
+      return new Response(
+        JSON.stringify({ error: gate.reason, recipients: recipients.length, withoutEmail }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Get email template from Firestore (or use default)
     const monthName = MONTH_NAMES[month];
-    let template: any = {
-      subject: `🎂 {month} Birthday Reminders - ${familyConfig.familyName}`,
-      headerTitle: '🎂 Birthday Reminders',
-      headerSubtitle: '{month} Celebrations',
-      bodyGreeting: 'Dear Family,',
-      bodyText: 'Here are the upcoming birthdays for <strong>{month}</strong>. Please join us in celebrating these special family members!',
-      footerText: `This is an automated message from ${familyConfig.siteName}.`,
-      colors: {
-        primary: '#D77A69',
-        secondary: '#DAA520',
-        accent: '#BFA674',
-      },
-    };
-
+    // The stored template, with any missing or invalid field replaced by its
+    // default (lib/email/templateSettings.ts), so a bad template degrades to
+    // the default wording instead of failing the send.
+    let template = resolveEmailTemplate(undefined);
     try {
-      const templateDoc = await db.collection('settings').doc('emailTemplate').get();
-      if (templateDoc.exists) {
-        template = templateDoc.data();
-      }
-    } catch (error) {
+      const templateDoc = await adminDb.collection('settings').doc('emailTemplate').get();
+      if (templateDoc.exists) template = resolveEmailTemplate(templateDoc.data());
+    } catch {
+      // Unreadable: send with the default wording rather than not at all.
     }
 
     // Create email content
-    const htmlContent = createBirthdayEmailHTML(birthdays, monthName, template);
-    const textContent = createBirthdayEmailText(birthdays, monthName);
+    // Yahrzeits are only computed with the Jewish calendar on (family.config.ts)
+    // and when the template opts in (template default: off)
+    const now = new Date();
+    const yahrzeitYear = month < now.getMonth() ? now.getFullYear() + 1 : now.getFullYear();
+    const yahrzeits = isEnabled('jewishCalendar') && template.showYahrzeits === true
+      ? getYahrzeitsInMonth(members, yahrzeitYear, month)
+      : [];
+
+    const htmlContent = createBirthdayEmailHTML(birthdays, monthName, template, yahrzeits);
     const subject = template.subject.replace('{month}', monthName);
+
+    // The month's delivery ledger (lib/email/delivery.ts): each recipient is
+    // claimed before their email goes and settled after, so a send cut short
+    // by the time limit, a second click, or a send after the cron, mails
+    // nobody twice. The log entry and the audit record are written BEFORE
+    // the first email, so a run that never finishes still leaves both.
+    const key = monthKey(yahrzeitYear, month);
+    const runId = `manual-${Date.now()}`;
+    const actor = { userId: auth?.userId, email: auth?.email };
+    await auditAction(request, actor, 'email.send', {
+      targetType: 'email',
+      details: { phase: 'started', month, deliveryKey: key, recipients: recipients.length },
+    });
+    const log = await startSendLog(adminDb, {
+      type: 'manual',
+      subject,
+      recipients: recipients.map((r) => r.email ?? ''),
+      recipientCount: recipients.length,
+      sentBy: auth?.userId || 'unknown',
+      sentByEmail: auth?.email || 'unknown',
+      month,
+      deliveryKey: key,
+      runId,
+    });
 
     // Use Server-Sent Events for real-time progress
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
-        let sent = 0;
-        let failed = 0;
-        const errors: string[] = [];
-
-        // Send initial status
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              total: recipients.length,
-              sent: 0,
-              failed: 0,
-              current: 'Starting...',
-              status: 'sending',
-            })}\n\n`
-          )
-        );
-
-        // Send emails one by one
-        for (const recipient of recipients) {
+        // The browser may go away mid-send; the sending carries on regardless.
+        const emit = (data: Record<string, unknown>) => {
           try {
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({
-                  total: recipients.length,
-                  sent,
-                  failed,
-                  current: `Sending to ${recipient.firstName} ${recipient.lastName} (${recipient.email})...`,
-                  status: 'sending',
-                })}\n\n`
-              )
-            );
-
-            await sendEmail({
-              to: recipient.email,
-              subject,
-              html: htmlContent,
-              config: smtpConfig,
-            });
-
-            sent++;
-
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({
-                  total: recipients.length,
-                  sent,
-                  failed,
-                  current: `Sent to ${recipient.firstName} ${recipient.lastName}`,
-                  status: 'sending',
-                })}\n\n`
-              )
-            );
-          } catch (error) {
-            failed++;
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            errors.push(`Failed to send to ${recipient.email}: ${errorMessage}`);
-
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({
-                  total: recipients.length,
-                  sent,
-                  failed,
-                  current: `Failed to send to ${recipient.firstName} ${recipient.lastName}`,
-                  status: 'sending',
-                  errors,
-                })}\n\n`
-              )
-            );
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+          } catch {
+            // stream closed
           }
+        };
 
-          // Small delay to prevent rate limiting
-          await new Promise(resolve => setTimeout(resolve, 500));
-        }
+        emit({ total: recipients.length, sent: 0, failed: 0, skipped: 0, current: 'Starting...', status: 'sending' });
 
-        // Log the email send
+        // The report to the admins (lib/email/runReport.ts): after the run, and
+        // never an error. If the run throws part-way it reports the counts so far.
+        const report = async (c: RunReport['counts'], finished: boolean) =>
+          sendRunReport(
+            { db: adminDb, send: (message) => sendEmail({ ...message, config: smtpConfig }) },
+            {
+              via: 'manual', month, year: yahrzeitYear, counts: c, withoutEmail, finished,
+              bounces: await findNotReached(sesAccessFromEnv(process.env), recipients),
+            }
+          );
+        let soFar: DeliveryCounts = { total: recipients.length, sent: 0, failed: 0, skipped: 0, errors: [] };
+        let counts: DeliveryCounts;
         try {
-          await db.collection('emailLogs').add({
-            type: 'manual',
-            subject,
-            recipients: recipients.map(r => r.email),
-            recipientCount: recipients.length,
-            sentBy: auth?.userId || 'unknown',
-            sentByEmail: auth?.email || 'unknown',
-            sentAt: new Date().toISOString(),
-            status: failed === 0 ? 'success' : (sent > 0 ? 'partial' : 'failed'),
-            successCount: sent,
-            failedCount: failed,
-            errors: errors.length > 0 ? errors : undefined,
-            month,
+          counts = await deliverToAll({
+            recipients,
+            ledger: firestoreLedger(adminDb, key, 'manual', runId),
+            send: (recipient) => sendEmail({ to: recipient.email, subject, html: htmlContent, config: smtpConfig }).then(() => {}),
+            label: (recipient) => `${recipient.firstName} ${recipient.lastName}`,
+            onProgress: async (c, event, recipient) => {
+              soFar = c;
+              const name = `${recipient.firstName} ${recipient.lastName}`;
+              const current = {
+                sending: `Sending to ${name} (${recipient.email})...`,
+                sent: `Sent to ${name}`,
+                failed: `Failed to send to ${name}`,
+                skipped: `${name} already has this month's email; skipped`,
+              }[event];
+              emit({
+                total: c.total,
+                sent: c.sent,
+                failed: c.failed,
+                skipped: c.skipped,
+                current,
+                status: 'sending',
+                ...(event === 'failed' ? { errors: c.errors } : {}),
+              });
+              if (event !== 'sending') await log.progress(c);
+            },
           });
-        } catch (logError) {
-          console.error('Failed to log email send:', logError);
+        } catch (error) {
+          await report(soFar, false);
+          throw error;
         }
+        await log.finish(counts);
 
-        // Send completion status
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              total: recipients.length,
-              sent,
-              failed,
-              current: 'Completed',
-              status: 'completed',
-              errors,
-            })}\n\n`
-          )
-        );
+        // Counts only: the addresses are in emailLogs, which admins can clear.
+        await auditAction(request, actor, 'email.send', {
+          targetType: 'email',
+          details: {
+            phase: 'finished',
+            month,
+            deliveryKey: key,
+            recipients: recipients.length,
+            sent: counts.sent,
+            failed: counts.failed,
+            skipped: counts.skipped,
+          },
+          success: runStatus(counts) === 'success',
+        });
 
-        controller.close();
+        emit({
+          total: counts.total,
+          sent: counts.sent,
+          failed: counts.failed,
+          skipped: counts.skipped,
+          current: counts.skipped > 0
+            ? `Completed. ${counts.skipped} already had this month's email and were skipped.`
+            : 'Completed',
+          status: 'completed',
+          errors: counts.errors,
+        });
+
+        // Before the stream closes: once it has, the function may be stopped.
+        await report(counts, true);
+
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
       },
     });
 

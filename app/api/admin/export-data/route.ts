@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
 import type { FamilyMember, User } from '@/types';
+import { auditAction } from '@/lib/audit-log';
 
 export const runtime = 'nodejs';
 
@@ -12,20 +13,19 @@ export async function GET(request: NextRequest) {
   const { response: rateLimitResponse } = await applyRateLimit(request, 'standard');
   if (rateLimitResponse) return rateLimitResponse;
 
-  const { response } = await requireAdmin(request);
+  const { response, auth } = await requireAdmin(request);
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     // Get all family members
-    const membersSnapshot = await db.collection('familyMembers').get();
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
     const familyMembers: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
     })) as FamilyMember[];
 
     // Get all users
-    const usersSnapshot = await db.collection('users').get();
+    const usersSnapshot = await adminDb.collection('users').get();
     const users: User[] = usersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
@@ -74,6 +74,11 @@ export async function GET(request: NextRequest) {
       membersWithPhoto: familyMembers.filter(m => m.photoUrl).length,
       uniqueBirthPlaces: [...new Set(familyMembers.map(m => m.birthPlace).filter(Boolean))].sort(),
     };
+
+    await auditAction(request, { userId: auth.userId, email: auth.email }, 'data.export', {
+      targetType: 'directory',
+      details: { format: 'json', familyMembers: familyMembers.length, users: users.length },
+    });
 
     return Response.json({
       exportDate: new Date().toISOString(),

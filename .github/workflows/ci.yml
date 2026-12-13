@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Keep in step with package.json engines.node (24.x) and every other
+          # workflow. Production moved to 24 in c90c9f7 because
+          # firebase-admin/auth failed to load on Vercel's Node 22.
+          node-version: '24'
+          cache: npm
+      # Fails when this PR's package-lock.json adds a registry version
+      # published less than .npmrc's min-release-age (3 days) ago. `npm ci`
+      # installs the lockfile as written, and npm's own min-release-age acts
+      # only when a version is being chosen, so the lockfile is where a young
+      # version can be caught. Plain Node, no dependencies, so it runs before
+      # anything is installed. Dependabot's PRs are left to Dependabot, which
+      # applies the same window itself (security updates excepted). Root
+      # lockfile only: tests/firestore-rules has its own.
+      - name: Release-age quarantine (before npm ci)
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          node scripts/check-release-age.cjs --base FETCH_HEAD
+      - run: npm ci --prefer-offline --no-audit
+      - run: rm -rf .turbo node_modules/.cache .next
+      - run: npx tsc --noEmit
+      # Pure-function tests: node:test with Node's built-in type stripping.
+      # FAMILY_NAME_DENYLIST (a repository secret, comma-separated) lets the
+      # config test fail on any one family's names left in the code; unset,
+      # that one test is skipped (tests/unit/family-config.test.ts).
+      - run: npm run test:unit
+        env:
+          FAMILY_NAME_DENYLIST: ${{ secrets.FAMILY_NAME_DENYLIST }}
+
+  # Builds the app, starts it and loads every page (scripts/smoke.mjs): each
+  # screen's address answers 200 with the app shell, /admin and /admin/tools
+  # redirect, an unknown address is a 404, /api/family without a token is a
+  # 401, and the server logs no error. Then again with a fake Upstash failing
+  # every command: the API must still answer 401/503, never 500.
+  # Nothing else here renders a page: typecheck and the unit tests stayed
+  # green from 10-24 to 10-27 2026 while every page answered 500 (Firebase 13
+  # broke the server render). The Firebase values are placeholders: the SDK
+  # only needs them present to start, this build is never deployed, and with
+  # no secrets the job runs on Dependabot's PRs too. They are needed at BUILD
+  # time only: the build inlines them into the browser bundle and proxy.ts
+  # alike, and smoke checks that the CSP's frame-src names the authDomain the
+  # bundle carries (lib/csp.ts), so `npm run smoke` needs none of them.
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      # The 10-24 outage's cause, named before anything is built: the firebase
+      # client split across two copies of @firebase/app (each package
+      # registers with one and looks in the other). Reads package-lock.json.
+      - name: One @firebase/app in the firebase client
+        run: node scripts/check-one-firebase.mjs
+      - run: npm ci --prefer-offline --no-audit
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: smoke-test-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: smoke-test.invalid
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: smoke-test
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: smoke-test.invalid
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '0'
+          NEXT_PUBLIC_FIREBASE_APP_ID: smoke-test
+      - run: npm run smoke
+
+  # The same smoke test against a deployment with every optional module off
+  # and its own names (family.config.ts): each enabled screen carries this
+  # site name in its <title>, and every screen of a module that is off
+  # (/map, /admin/mailer, /admin/biographies) answers 404. The env is set for
+  # the whole job because the build inlines NEXT_PUBLIC_* values and
+  # scripts/smoke.mjs reads the same ones to know what to expect.
+  smoke-modules-off:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SITE_NAME: Smoke Test Family Directory
+      NEXT_PUBLIC_FAMILY_NAME: Smoke Family
+      NEXT_PUBLIC_APP_SLUG: smoke
+      NEXT_PUBLIC_FEATURE_EMAIL: 'off'
+      NEXT_PUBLIC_FEATURE_PDF: 'off'
+      NEXT_PUBLIC_FEATURE_MAP: 'off'
+      NEXT_PUBLIC_FEATURE_JEWISH_CALENDAR: 'off'
+      NEXT_PUBLIC_FEATURE_GOOGLE_AUTH: 'off'
+      NEXT_PUBLIC_FEATURE_BIOGRAPHIES: 'off'
+      NEXT_PUBLIC_FIREBASE_API_KEY: smoke-test-placeholder
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: smoke-test.invalid
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: smoke-test
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: smoke-test.invalid
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '0'
+      NEXT_PUBLIC_FIREBASE_APP_ID: smoke-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
+      - run: npm run build
+      - run: npm run smoke

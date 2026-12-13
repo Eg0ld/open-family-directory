@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin, requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
 import { validateThemeSettings } from '@/lib/validation';
@@ -21,12 +21,11 @@ export async function GET(request: NextRequest) {
   const { response: rateLimitResponse } = await applyRateLimit(request, 'standard');
   if (rateLimitResponse) return rateLimitResponse;
 
-  const { response } = await requireAdmin(request);
+  const { response, auth } = await requireAdmin(request);
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
-    const doc = await db.collection('settings').doc('theme').get();
+    const doc = await adminDb.collection('settings').doc('theme').get();
 
     if (!doc.exists) {
       // Return default theme if no custom theme exists
@@ -56,7 +55,6 @@ export async function POST(request: NextRequest) {
   const { ipAddress, userAgent } = getRequestMetadata(request);
 
   try {
-    const db = await getRequestDb();
     const body = await request.json();
     const { theme } = body;
 
@@ -100,7 +98,7 @@ export async function POST(request: NextRequest) {
       updatedAt: new Date().toISOString(),
     };
 
-    await db.collection('settings').doc('theme').set(themeData);
+    await adminDb.collection('settings').doc('theme').set(themeData);
 
     // Audit log
     await logAuditEvent('theme.update', auth.userId!, {
@@ -148,8 +146,7 @@ export async function DELETE(request: NextRequest) {
   const { ipAddress, userAgent } = getRequestMetadata(request);
 
   try {
-    const db = await getRequestDb();
-    await db.collection('settings').doc('theme').set({
+    await adminDb.collection('settings').doc('theme').set({
       ...DEFAULT_THEME,
       updatedAt: new Date().toISOString(),
     });

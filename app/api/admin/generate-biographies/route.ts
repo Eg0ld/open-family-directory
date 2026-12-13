@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin, requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
+import { auditAction } from '@/lib/audit-log';
 import type { FamilyMember } from '@/types';
+import { featureOff } from '@/lib/feature-gate';
 
 export const runtime = 'nodejs';
 
@@ -202,6 +204,9 @@ function generateBiography(member: MemberWithRelations): string {
 
 // GET - Preview generated biographies (Admin only)
 export async function GET(request: NextRequest) {
+  const off = featureOff('biographies');
+  if (off) return off;
+
   // Apply rate limiting
   const { response: rateLimitResponse } = await applyRateLimit(request, 'standard');
   if (rateLimitResponse) return rateLimitResponse;
@@ -210,12 +215,11 @@ export async function GET(request: NextRequest) {
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('memberId'); // Optional: generate for specific member
 
     // Get all family members from database
-    const membersSnapshot = await db.collection('familyMembers').get();
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
     const dbMembers: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
@@ -284,6 +288,9 @@ export async function GET(request: NextRequest) {
 
 // POST - Apply generated biographies to database (Admin only)
 export async function POST(request: NextRequest) {
+  const off = featureOff('biographies');
+  if (off) return off;
+
   // Apply rate limiting
   const { response: rateLimitResponse } = await applyRateLimit(request, 'admin');
   if (rateLimitResponse) return rateLimitResponse;
@@ -293,12 +300,11 @@ export async function POST(request: NextRequest) {
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const body = await request.json();
     const { memberIds, overwriteExisting = false } = body;
 
     // Get all family members from database
-    const membersSnapshot = await db.collection('familyMembers').get();
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
     const dbMembers: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
@@ -313,7 +319,7 @@ export async function POST(request: NextRequest) {
       ? dbMembers.filter(m => memberIds.includes(m.id))
       : dbMembers;
 
-    const batch = db.batch();
+    const batch = adminDb.batch();
     const updates: { id: string; name: string; biography: string }[] = [];
     const skipped: { id: string; name: string; reason: string }[] = [];
 
@@ -360,7 +366,7 @@ export async function POST(request: NextRequest) {
       const biography = generateBiography(memberWithRelations);
 
       // Update in batch
-      const docRef = db.collection('familyMembers').doc(member.id);
+      const docRef = adminDb.collection('familyMembers').doc(member.id);
       batch.update(docRef, {
         biography,
         updatedAt: new Date().toISOString(),
@@ -376,6 +382,11 @@ export async function POST(request: NextRequest) {
 
     // Commit all updates
     await batch.commit();
+
+    await auditAction(request, { userId: auth.userId, email: auth.email }, 'biography.generate', {
+      targetType: 'familyMember',
+      details: { updated: updates.length, skipped: skipped.length, overwriteExisting: !!overwriteExisting },
+    });
 
     return Response.json({
       success: true,

@@ -9,14 +9,14 @@
  * registries: firebase/auth and the rest register with one, getAuth() looks
  * in the other, and every render that touches Firebase fails. A firebase
  * major whose own @firebase/app is newer than the one its sub-packages were
- * hoisted onto does exactly that (firebase 13.0.0: 0.16.3 beside 0.16.2;
- * 13.1.0: 0.16.4 beside 0.16.2), and every page answers 500 while type checks
- * and unit tests stay green.
+ * hoisted onto does exactly that, with type checks and unit tests green:
+ * firebase 13.0.0 put @firebase/app 0.16.3 beside 0.16.2, and 13.1.0 put
+ * 0.16.4 beside 0.16.2.
  *
  * Only copies reached through `firebase` count. firebase-admin carries its
  * own (@firebase/database-compat's), which the client never loads, so a
- * different version there is harmless. Those are listed, not failed. A
- * project without the client SDK passes.
+ * working app can have 0.16.3 there beside the client's 0.16.2. Those are
+ * listed, not failed. A project without the client SDK passes.
  *
  * Reads `npm ls @firebase/app --all --json --package-lock-only`: the tree
  * package-lock.json describes, which is exactly what `npm ci` and Vercel

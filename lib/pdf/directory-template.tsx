@@ -1,5 +1,4 @@
 import React from 'react';
-import { familyConfig } from '@/family.config';
 import {
   Document,
   Page,
@@ -10,7 +9,9 @@ import {
 } from '@react-pdf/renderer';
 import type { FamilyMember } from '@/types';
 import { groupCoupleChildren } from './child-groups';
-import { memorialPrefix, memorialLine } from '@/lib/memorial';
+import { memorialPrefix } from '@/lib/memorial';
+import { pickRootMember } from '@/lib/family-root';
+import { familyConfig } from '@/family.config';
 
 // Color palette matching the web UI
 const colors = {
@@ -437,28 +438,9 @@ function buildFamilyTree(
     };
   };
 
-  // Find the root member
-  let rootMember: FamilyMember | undefined;
-
-  if (rootMemberId) {
-    rootMember = memberMap.get(rootMemberId);
-  }
-
-  if (!rootMember) {
-    // Find members without parents who have children
-    const potentialRoots = validMembers.filter(m =>
-      (!m.parentIds || m.parentIds.length === 0) &&
-      getChildren(m.id).length > 0
-    );
-    // Pick the oldest one
-    potentialRoots.sort((a, b) => {
-      if (a.birthDate && b.birthDate) {
-        return a.birthDate.localeCompare(b.birthDate);
-      }
-      return 0;
-    });
-    rootMember = potentialRoots[0];
-  }
+  // The configured root, else the parentless member heading the largest line
+  // (lib/family-root.ts, shared with the tree view). Never chosen by name.
+  const rootMember: FamilyMember | undefined = pickRootMember(validMembers, rootMemberId);
 
   if (!rootMember) {
     return { tree: null, generations: [] };
@@ -628,9 +610,8 @@ function PersonCard({ member }: { member: FamilyMember }) {
 }
 
 function memorialLegend(): string {
-  const { marker, line } = familyConfig.memorial;
-  const text = memorialLine('their', line);
-  return marker ? `${marker} = ${text}` : text;
+  const { marker, legend } = familyConfig.memorial;
+  return marker ? `${marker} = ${legend}` : legend;
 }
 
 function renderChildRow(child: TreeNode) {
@@ -786,7 +767,7 @@ function BirthdaysPage({ familyMembers }: { familyMembers: FamilyMember[] }) {
       })}
 
       <Text style={styles.footer}>
-        * {memorialLine('their')} | Generated on {new Date().toLocaleDateString()}
+        * {memorialLegend()} | Generated on {new Date().toLocaleDateString()}
       </Text>
       <Text style={styles.pageNumber} render={({ pageNumber }) => pageNumber} fixed />
     </Page>
@@ -825,7 +806,7 @@ function MemorialPage({ familyMembers }: { familyMembers: FamilyMember[] }) {
 
   return (
     <Page size="LETTER" style={styles.page} wrap>
-      <Text style={styles.sectionTitle}>{familyConfig.memorial.pageTitle.toUpperCase()}</Text>
+      <Text style={styles.sectionTitle}>{familyConfig.memorial.sectionTitle}</Text>
 
       {MONTHS.map((monthName, monthIndex) => {
         const members = deceasedByMonth[monthIndex];

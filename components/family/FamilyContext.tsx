@@ -36,6 +36,11 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
   async function loadFamilyData(forceRefresh: boolean = false) {
     // Don't load if not authenticated
     if (!currentUser) {
+      // Signed out: drop the directory from memory, so nothing of it is left
+      // in the page (or shown for a moment to the next person to sign in).
+      setMembers([]);
+      setFamilyTree([]);
+      setError(null);
       setLoading(false);
       return;
     }

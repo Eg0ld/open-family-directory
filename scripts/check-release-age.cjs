@@ -7,7 +7,8 @@
  *   node scripts/check-release-age.cjs --base FETCH_HEAD
  *   node scripts/check-release-age.cjs --all            # every locked package
  *
- * `.cjs` so it runs the same whatever package.json's "type" says.
+ * The rules live in scripts/lib/releaseAge.cjs. `.cjs` so it runs the same
+ * whatever package.json's "type" says.
  *
  * Why the lockfile and not npm: see scripts/lib/releaseAge.cjs. In short,
  * `npm ci` (every CI job) and `npm install` from an in-sync lockfile both

@@ -1,6 +1,10 @@
 # Open Family Directory
 
-An open-source, **family-agnostic** directory and family-tree app built with Next.js, Firebase, and Tailwind CSS. Plug in your own family's data, set your branding in one file, and deploy for free on your own infrastructure — or run it as a managed multi-tenant service.
+A private, self-hosted family directory and family tree, built with Next.js,
+Firebase and Tailwind CSS. One family per deployment: your own Firebase
+project, your own Vercel project, your names and your choice of modules in
+the deployment's settings. Free at family scale (Firebase Spark, Vercel
+Hobby, a free Upstash database, any SMTP sender).
 
 ## Screenshots
 
@@ -18,125 +22,107 @@ These use a made-up family, with drawn portraits.
 
 ## Features
 
-- **Family tree** organized by lineage (founders → descendants), with profiles, photos, biographies, spouse/parent relationships.
-- **Birthday emails** — optional automated monthly reminders via your own SMTP, with a live admin sender and a Vercel cron.
-- **Auth & roles** — Firebase Auth (email/password + Google), email whitelist, admin/user roles, server-side enforcement via the Admin SDK.
-- **Admin tools** — member CRUD, theme/branding editor, biographies written from each member's family data, user↔member linking, PDF export.
-- **Configurable branding** — site name, family name, colors, fonts, and feature flags in a single `family.config.ts`.
+- **Family tree** by lineage, with profiles, photos, biographies, spouses,
+  parents and a relationship finder. Every screen has its own address
+  (`/`, `/map`, `/admin/mailer`, …).
+- **Sign-in for members only**: Firebase Auth (email/password and Google),
+  a members list checked on the server, verified emails, idle and absolute
+  session limits, revocation on sign-out or removal.
+- **Admin screens**: members, the users list (with account linking), theme
+  and branding, data tools (missing info, user-member linking, audit log).
+  Every admin action is audited.
+- **Optional modules**, each switched on or off per deployment
+  ([docs/deployment-config.md](docs/deployment-config.md)):
+  - the **monthly birthday email** (your SMTP; an admin's on/off switch,
+    off until turned on; a "Remembering This Month" block);
+  - the **printable directory** (PDF);
+  - the **family map** (city-level pins; members can hide themselves);
+  - the **Jewish calendar** (yahrzeits, Hebrew dates, the after-sunset field);
+  - **Sign in with Google**;
+  - the **biography generator**.
 
-## Tech stack
+## Deploy your own (no terminal)
 
-Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · Firebase Firestore + Auth + Admin SDK · Nodemailer (SMTP) · Upstash Redis (rate limiting) · Vercel-ready.
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FEg0ld%2Fopen-family-directory&project-name=family-directory&repository-name=family-directory&env=NEXT_PUBLIC_SITE_NAME,NEXT_PUBLIC_FAMILY_NAME,NEXT_PUBLIC_FIREBASE_API_KEY,NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,NEXT_PUBLIC_FIREBASE_PROJECT_ID,NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,NEXT_PUBLIC_FIREBASE_APP_ID,FIREBASE_ADMIN_PROJECT_ID,FIREBASE_ADMIN_CLIENT_EMAIL,FIREBASE_ADMIN_PRIVATE_KEY&envDefaults=%7B%22NEXT_PUBLIC_SITE_NAME%22%3A%22Family%20Directory%22%2C%22NEXT_PUBLIC_FAMILY_NAME%22%3A%22Family%22%7D&envDescription=Your%20family%27s%20names%2C%20then%20nine%20values%20from%20your%20Firebase%20project%20%28the%20guide%20shows%20where%20each%20one%20is%29.&envLink=https%3A%2F%2Fgithub.com%2FEg0ld%2Fopen-family-directory%2Fblob%2Fmain%2Fdocs%2Fdeploy-your-own.md%232-your-copy-and-your-site)
 
-## Quick start (self-host)
+Your own copy on GitHub, your own site on Vercel, your own Firebase project:
+**[docs/deploy-your-own.md](docs/deploy-your-own.md)** walks through it in
+plain steps (about 45 minutes, free plans throughout), including the mail
+settings, the first admin and how your copy takes updates. Nobody but
+you holds a key to any of it.
 
-Estimated time: ~15 minutes. Cost at family scale: **$0** on free tiers (Firebase Spark + Vercel Hobby + a free email sender).
+## Quick start (self-host, with a terminal)
 
-### 1. Create a Firebase project
+About 15 minutes.
 
-1. In the [Firebase Console](https://console.firebase.google.com/), create a project.
-2. Enable **Firestore** (Native mode) and **Authentication** → enable the **Email/Password** and (optionally) **Google** providers.
-3. Project Settings → **General**: register a Web App and copy its config (the `NEXT_PUBLIC_FIREBASE_*` values).
-4. Project Settings → **Service Accounts** → **Generate new private key** (the `FIREBASE_ADMIN_*` values).
+1. **Firebase**: in the [Firebase Console](https://console.firebase.google.com/),
+   create a project; turn on **Firestore** (Native mode) and **Authentication**
+   (Email/Password, and Google if you want the button); register a **Web app**
+   (Project Settings → General) for its config; generate a **service-account
+   key** (Project Settings → Service Accounts).
+2. **Install and run the setup wizard**:
 
-### 2. Configure environment
+   ```bash
+   npm install
+   npm run setup
+   ```
+
+   It asks for your names, your modules, the Firebase config and the first
+   admin, writes `.env.local`, creates that admin (so the members list has
+   someone on it) and can load a small fictional sample family.
+3. **Deploy the security rules** to your project:
+
+   ```bash
+   npx firebase-tools deploy --only firestore:rules --project <your-project-id>
+   ```
+
+4. **Run it**: `npm run dev`, then open http://localhost:3000.
+5. **Deploy to Vercel**: import the repository, add every variable from
+   `.env.local` under Settings → Environment Variables (and an Upstash
+   database: Storage → Upstash), then deploy. The monthly cron is in
+   `vercel.json`; it sends nothing until an admin turns the monthly email on.
+
+Doing it by hand instead of the wizard: copy `.env.example` to `.env.local`
+and fill it in, then `npm run seed:admin you@example.com` and, optionally,
+`npm run import:family` (or `npm run import:family path/to/family.json`).
+
+## Configuration
+
+Everything that makes a deployment one family's is configuration, never
+code: names, modules and secrets in the environment, admin edits (theme,
+email wording, the monthly switch, the root of the tree) in Firestore.
+`.env.example` lists every variable; [docs/deployment-config.md](docs/deployment-config.md)
+explains them and which layer wins.
+
+## Checks
 
 ```bash
-cp .env.example .env.local
+npx tsc --noEmit        # types
+npm run lint            # eslint
+npm run test:unit       # unit tests (node:test, no install beyond the app's)
+npm run build && npm run smoke   # start the build and load every page
+cd tests/firestore-rules && npm ci && npm test   # the rules, every caller x collection x operation, in the emulator
 ```
 
-Fill in the Firebase client + admin values. SMTP and Upstash are optional for local dev but recommended for production (see the reference below).
-
-### 3. Set your branding
-
-Edit **`family.config.ts`** — `siteName`, `familyName`, `supportContact`, default theme colors/fonts, and feature flags. This is the single source of truth for self-host branding. (Admins can also tweak colors and the site name live from the in-app Theme settings.)
-
-### 4. Install and run the setup wizard
-
-```bash
-npm install
-npm run setup
-```
-
-The wizard asks for your branding, Firebase config, and admin login, then writes `.env.local`, creates your first admin (Firebase Auth + Firestore doc together — solving the whitelist chicken-and-egg), and optionally loads the sample family. After it finishes:
-
-```bash
-npm run dev   # http://localhost:3000
-```
-
-If you prefer to set things up manually, copy `.env.example` to `.env.local`, edit `family.config.ts`, and run the individual commands directly:
-
-```bash
-npm run seed:admin your-email@example.com yourPassword "Your" "Name"
-npm run import:family              # or pass your own JSON: npm run import:family path/to/family.json
-```
-
-Log in with the admin email/password you just seeded. To use your own data, copy `data/sample-family.json`, replace the `members` array (each member follows the `FamilyMember` shape in `types/index.ts`), and re-run `npm run import:family`.
-
-### 5. Deploy to Vercel
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FEg0ld%2Fopen-family-directory&env=NEXT_PUBLIC_FIREBASE_API_KEY,NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,NEXT_PUBLIC_FIREBASE_PROJECT_ID,NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,NEXT_PUBLIC_FIREBASE_APP_ID,FIREBASE_ADMIN_PROJECT_ID,FIREBASE_ADMIN_CLIENT_EMAIL,FIREBASE_ADMIN_PRIVATE_KEY,CRON_SECRET&envDescription=Your%20Firebase%20project%20web%20config%20and%20service%20account,%20and%20a%20random%20CRON_SECRET%20%28openssl%20rand%20-base64%2032%29.&envLink=https%3A%2F%2Fgithub.com%2FEg0ld%2Fopen-family-directory%23environment-variables&project-name=family-directory)
-
-The button copies this repository into your own GitHub account and asks for the variables it needs: the six
-`NEXT_PUBLIC_FIREBASE_*` values and the three `FIREBASE_ADMIN_*` values from step 1, and a `CRON_SECRET`. Add the
-optional ones (email, Upstash) afterwards under **Settings → Environment Variables**, then redeploy. Then edit
-`family.config.ts` in your copy for your family's name and colors; each change you push deploys.
-
-Prefer the command line? `npm i -g vercel && vercel`, then add the same variables in the project's settings.
-
-The monthly birthday cron is configured in `vercel.json`.
-
-### 6. Keeping your copy up to date
-
-Your copy includes a weekly job (`.github/workflows/sync-upstream.yml`) that checks this repository for changes.
-When there are some, it opens a pull request in your copy; merge it and Vercel deploys the update. It never runs in
-this repository, only in copies.
-
-- **Updates without the pull request:** set the repository variable `OFD_AUTO_MERGE` to `true` (**Settings →
-  Secrets and variables → Actions → Variables**). A change that merges cleanly is then pushed straight in, and only
-  one that conflicts with your own edits waits as a pull request.
-- **When an update changes the automation itself** (files under `.github/workflows`), GitHub doesn't let the job
-  push it, so it opens an issue with the one command to run instead.
-- **Run it now:** **Actions → Updates from Open Family Directory → Run workflow**.
-
-## Deployment modes
-
-The app reads `NEXT_PUBLIC_DEPLOYMENT_MODE`:
-
-- **`self-host`** (default) — a single family on its own Firebase project (free default database). This is what the Quick Start above sets up.
-- **`managed`** — multi-tenant: many families served from one deployment, each isolated in its own Firestore database, routed by subdomain. Not finished: the monthly cron runs only for the default database.
-
-## Environment variables
-
-| Variable | Required | Description |
-|---|---|---|
-| `NEXT_PUBLIC_DEPLOYMENT_MODE` | no | `self-host` (default) or `managed`. |
-| `NEXT_PUBLIC_FIREBASE_*` | yes | Firebase Web App client config (6 values). |
-| `FIREBASE_ADMIN_PROJECT_ID` / `_CLIENT_EMAIL` / `_PRIVATE_KEY` | yes | Service-account credentials for server-side writes. Keep the quotes and `\n` in the private key. |
-| `SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_FROM_NAME` / `_FROM_EMAIL` | for emails | SMTP credentials for birthday emails (e.g. Gmail App Password, or a free transactional tier). |
-| `CRON_SECRET` | production | Secret guarding the cron endpoint. Generate with `openssl rand -base64 32`. |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | production | Upstash Redis for distributed rate limiting. Free tier from [Upstash](https://console.upstash.com/). |
-| `PRESERVED_AUTH_EMAILS` | no | Comma-separated emails the "clear auth users" tool never deletes. |
-| `RATE_LIMIT_PREFIX` | no | Redis key prefix (default `ofd`). |
-
-## Project structure
-
-```
-open-family-directory/
-├── family.config.ts          # Branding & feature flags (edit this)
-├── app/                       # Next.js App Router (pages + API routes)
-├── components/                # UI, auth, family, admin, theme
-├── lib/                       # firebase, email, pdf, auth, rate-limit
-├── types/                     # FamilyMember, User, ThemeSettings, ...
-├── data/sample-family.json    # Sample data for `npm run import:family`
-├── scripts/                   # seed-admin.mjs, import-family.mjs
-├── firestore.rules            # Security rules (deploy to Firebase)
-└── vercel.json                # Build config + birthday cron
-```
+CI runs the type check, the unit tests and the smoke test on every pull
+request (`.github/workflows/ci.yml`), the rules tests when the rules change,
+CodeQL, a secret scan and a ZAP baseline scan.
 
 ## Data model
 
-`FamilyMember` (see `types/index.ts`): names (incl. middle/maiden/previous), gender, birth/death/marriage dates, birthplace, photo, biography, `spouseId`/`spouseName`, `parentIds`/`parentNames`, and contact fields. Members reference each other by `id`, so include explicit ids in your import JSON to wire up relationships.
+`FamilyMember` (`types/index.ts`): names (middle, maiden, previous), gender,
+birth, death and marriage dates, places, photo, biography, `spouseId`,
+`parentIds`, contact fields, burial details and an optional `hideFromMap`.
+Members point at each other by `id`, so give explicit ids in an import file
+to wire up relationships (see `data/sample-family.json`).
+
+The members list is the `users` collection: who may sign in, their role,
+their mailing-list choice and the member they are linked to.
+
+## Security
+
+See [SECURITY.md](SECURITY.md). The browser reads Firestore for exactly one
+thing (its own `users` record); everything else goes through the server.
 
 ## License
 

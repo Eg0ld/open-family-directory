@@ -9,8 +9,17 @@ on:
     - cron: '0 2 * * 0'  # Sundays at 2 AM UTC
   workflow_dispatch:
 
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
 jobs:
   zap-scan:
+    # Skipped on Dependabot PRs: push/schedule runs on main still provide scan
+    # coverage. The Firebase values below are placeholders, as in ci.yml's
+    # smoke job: the scan needs the app to start, not a real project, and no
+    # family's project id or key belongs in this repo's settings.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -20,7 +29,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
@@ -29,31 +38,41 @@ jobs:
       - name: Build application
         run: npm run build
         env:
-          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
-          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
-          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
-          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
-          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
-          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+          NEXT_PUBLIC_FIREBASE_API_KEY: zap-scan-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: zap-scan.invalid
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: zap-scan
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: zap-scan.invalid
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '0'
+          NEXT_PUBLIC_FIREBASE_APP_ID: zap-scan
 
       - name: Start application
+        # -f: an HTTP error (a 500 included) is not "ready". The old loop used
+        # plain -s, so a server answering 500 on every page counted as up and
+        # ZAP scanned the error page. If / never answers 2xx, fail here.
         run: |
           npm start &
           echo "Waiting for server to start..."
+          ready=
           for i in {1..60}; do
-            if curl -s http://localhost:3000 > /dev/null; then
+            if curl -fs -o /dev/null http://localhost:3000; then
               echo "Server is ready!"
+              ready=1
               break
             fi
             sleep 1
           done
+          if [ -z "$ready" ]; then
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000 || true)
+            echo "::error::The app did not answer 2xx on / within 60 s (last status: ${code:-none})"
+            exit 1
+          fi
         env:
-          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
-          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
-          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
-          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
-          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
-          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+          NEXT_PUBLIC_FIREBASE_API_KEY: zap-scan-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: zap-scan.invalid
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: zap-scan
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: zap-scan.invalid
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '0'
+          NEXT_PUBLIC_FIREBASE_APP_ID: zap-scan
 
       - name: OWASP ZAP Baseline Scan
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0

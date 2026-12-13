@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { authFetch } from '@/lib/api-client';
 import MemberCombobox from '@/components/ui/MemberCombobox';
+import AccountLinkModal from '@/components/admin/AccountLinkModal';
 import type { User, FamilyMember } from '@/types';
 import { deathDateLabel, deceasedMatchFor, type DeceasedMatch } from '@/lib/admin/deceasedAccounts';
 
@@ -12,6 +13,7 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [linkUser, setLinkUser] = useState<User | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyDeceased, setOnlyDeceased] = useState(false);
   const [formData, setFormData] = useState({
@@ -173,8 +175,8 @@ export default function UserManagement() {
 
       setShowAddModal(false);
       await loadUsers();
-    } catch (error: any) {
-      showMessage('error', error.message);
+    } catch (error: unknown) {
+      showMessage('error', error instanceof Error ? error.message : 'Something went wrong');
     } finally {
       setLoading(false);
     }
@@ -198,8 +200,8 @@ export default function UserManagement() {
 
       showMessage('success', 'User deleted successfully');
       await loadUsers();
-    } catch (error: any) {
-      showMessage('error', error.message);
+    } catch (error: unknown) {
+      showMessage('error', error instanceof Error ? error.message : 'Something went wrong');
     } finally {
       setLoading(false);
     }
@@ -224,8 +226,8 @@ export default function UserManagement() {
 
       showMessage('success', `Mailing list updated for ${user.firstName}`);
       await loadUsers();
-    } catch (error: any) {
-      showMessage('error', error.message);
+    } catch (error: unknown) {
+      showMessage('error', error instanceof Error ? error.message : 'Something went wrong');
     } finally {
       setLoading(false);
     }
@@ -436,6 +438,13 @@ export default function UserManagement() {
                   </div>
                   <div className="flex gap-2">
                     <button
+                      onClick={() => setLinkUser(user)}
+                      className="px-4 py-2 bg-white border-2 border-accent text-text rounded-lg hover:bg-accent/20 transition-all font-ui font-semibold"
+                      title="See or change the sign-in account linked to this record"
+                    >
+                      Sign-in
+                    </button>
+                    <button
                       onClick={() => openEditModal(user)}
                       className="px-4 py-2 bg-white border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition-all font-ui font-semibold"
                     >
@@ -454,6 +463,15 @@ export default function UserManagement() {
           </div>
         )}
       </div>
+
+      {linkUser && (
+        <AccountLinkModal
+          key={linkUser.id}
+          user={linkUser}
+          onClose={() => setLinkUser(null)}
+          onChanged={loadUsers}
+        />
+      )}
 
       {/* Add/Edit User Modal */}
       {showAddModal && (
@@ -740,16 +758,19 @@ export default function UserManagement() {
                   </select>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   <input
                     type="checkbox"
                     id="mailingList"
                     checked={formData.mailingList}
                     onChange={(e) => setFormData({ ...formData, mailingList: e.target.checked })}
-                    className="w-4 h-4"
+                    className="w-4 h-4 mt-0.5"
                   />
-                  <label htmlFor="mailingList" className="text-sm font-ui font-semibold">
-                    Add to mailing list (receive birthday emails)
+                  <label htmlFor="mailingList" className="text-sm">
+                    <span className="font-ui font-semibold">Add to mailing list (receive birthday emails)</span>
+                    <span className="block text-xs text-text/50">
+                      The automatic monthly email goes out only while its switch on Monthly Email Management is on.
+                    </span>
                   </label>
                 </div>
 

@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
 import type { FamilyMember } from '@/types';
@@ -16,7 +16,6 @@ export async function GET(request: NextRequest) {
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const { searchParams } = new URL(request.url);
     const firstName = searchParams.get('firstName')?.toLowerCase();
     const birthDate = searchParams.get('birthDate');
@@ -30,7 +29,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all family members from database
-    const membersSnapshot = await db.collection('familyMembers').get();
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
     const dbMembers: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
