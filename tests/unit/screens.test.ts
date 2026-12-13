@@ -28,6 +28,7 @@ function allScreens(): Screen[] {
   return [
     { area: 'tree', view: 'tree' },
     { area: 'tree', view: 'map' },
+    { area: 'me' },
     ...ADMIN_TABS.filter((t) => t.key !== 'tools').map((t): Screen => ({ area: 'admin', tab: t.key, tool: null })),
     ...DATA_TOOLS.map((t): Screen => ({ area: 'admin', tab: 'tools', tool: t.key })),
   ];
@@ -38,6 +39,16 @@ test('the tree is / and the map is /map', () => {
   assert.deepEqual(screenForPath('/map'), { area: 'tree', view: 'map' });
   assert.equal(pathForScreen({ area: 'tree', view: 'tree' }), '/');
   assert.equal(pathForScreen({ area: 'tree', view: 'map' }), '/map');
+});
+
+test('/me is My details, in every deployment', () => {
+  assert.deepEqual(screenForPath('/me'), { area: 'me' });
+  assert.equal(pathForScreen({ area: 'me' }), '/me');
+  assert.equal(
+    screenEnabled({ area: 'me' }, { email: false, pdf: false, map: false, jewishCalendar: false, googleAuth: false, biographies: false }),
+    true,
+  );
+  assert.ok(!isAdminPath('/me'));
 });
 
 test('/admin/mailer is the Monthly Email Management tab', () => {
@@ -240,7 +251,7 @@ test('every navigation in the app goes to an address from lib/screens.ts, never 
 });
 
 test('every Link goes to a fixed address too', () => {
-  const allowed = /^(TREE_PATH|MAP_PATH|inAdmin \? TREE_PATH : lastAdminPath|tool\.path|pathForScreen\([\s\S]*\))$/;
+  const allowed = /^(TREE_PATH|MAP_PATH|ME_PATH|inAdmin \? TREE_PATH : lastAdminPath|tool\.path|pathForScreen\([\s\S]*\))$/;
   let links = 0;
   for (const file of [...sourceFiles(join(ROOT, 'app')), ...sourceFiles(join(ROOT, 'components'))]) {
     const source = readFileSync(file, 'utf8');
@@ -252,8 +263,9 @@ test('every Link goes to a fixed address too', () => {
       links++;
     }
   }
-  // Dashboard (title, Admin Panel), AdminSection (tabs), DataTools (tools).
-  assert.equal(links, 4);
+  // Dashboard (title, Admin Panel), AdminSection (tabs), DataTools (tools),
+  // UserMenu (My details), MyDetails (back to the tree).
+  assert.equal(links, 6);
 });
 
 test('MAP_PATH and TREE_PATH are the two tree addresses', () => {

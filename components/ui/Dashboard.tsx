@@ -6,9 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthContext';
 import { useFamily } from '@/components/family/FamilyContext';
 import { authFetch } from '@/lib/api-client';
+import UserMenu from '@/components/ui/UserMenu';
 import { familyConfig, isEnabled, pdfFileStem } from '@/family.config';
 import {
   DEFAULT_ADMIN_PATH,
+  ME_PATH,
   SIGNED_OUT_PATH,
   TREE_PATH,
   isAdminPath,
@@ -44,15 +46,15 @@ export default function Dashboard({ children }: { children: React.ReactNode }) {
     setLastAdminPath(adminPathNow);
   }
 
-  // Leaving the admin screens for the tree (by any route: the header, the
-  // Back button, a link) reloads the family data with the server cache
-  // bypassed, so changes just made in admin show. A layout effect, so the
+  // Leaving the admin screens or My details for the tree (by any route: the
+  // header, the Back button, a link) reloads the family data with the server
+  // cache bypassed, so changes just made there show. A layout effect, so the
   // tree is not painted with the old data first.
   const previousPathRef = useRef(pathname);
   useLayoutEffect(() => {
     const previous = previousPathRef.current;
     previousPathRef.current = pathname;
-    if (previous !== pathname && isAdminPath(previous) && !isAdminPath(pathname)) {
+    if (previous !== pathname && (isAdminPath(previous) || previous === ME_PATH) && !isAdminPath(pathname)) {
       void refreshData(true);
     }
   }, [pathname, refreshData]);
@@ -128,9 +130,6 @@ export default function Dashboard({ children }: { children: React.ReactNode }) {
               <h1 className="text-2xl font-display font-bold text-primary">{familyConfig.siteName}</h1>
             </Link>
             <div className="flex items-center gap-4">
-              <span className="text-sm text-text/60 hidden sm:block">
-                Welcome, {userData?.firstName || 'Guest'}
-              </span>
               {isEnabled('pdf') && (
               <button
                 onClick={handleDownloadPdf}
@@ -192,15 +191,7 @@ export default function Dashboard({ children }: { children: React.ReactNode }) {
                   {inAdmin ? 'Family Tree' : 'Admin Panel'}
                 </Link>
               )}
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-1.5 text-sm text-text/60 hover:text-text transition-colors"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                </svg>
-                <span className="hidden sm:inline">Sign out</span>
-              </button>
+              <UserMenu firstName={userData?.firstName || ''} onSignOut={() => void handleLogout()} />
             </div>
           </div>
         </div>

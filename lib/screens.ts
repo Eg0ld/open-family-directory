@@ -10,6 +10,7 @@
  *
  *   /                            the family tree (the default)
  *   /map                         the family map
+ *   /me                          My details: the member's own record and account
  *   /admin                       -> /admin/family
  *   /admin/family                Family Tree Info
  *   /admin/users                 Directory Users
@@ -39,10 +40,12 @@ export type DataToolKey = 'missing-info' | 'linking' | 'audit-logs';
 
 export type Screen =
   | { area: 'tree'; view: TreeView }
+  | { area: 'me' }
   | { area: 'admin'; tab: AdminTabKey; tool: DataToolKey | null };
 
 export const TREE_PATH = '/';
 export const MAP_PATH = '/map';
+export const ME_PATH = '/me';
 export const ADMIN_PATH = '/admin';
 export const DATA_TOOLS_PATH = '/admin/tools';
 
@@ -83,6 +86,7 @@ export const DEFAULT_ADMIN_PATH = ADMIN_TABS[0].path;
  */
 export function pathForScreen(screen: Screen): string {
   if (screen.area === 'tree') return screen.view === 'map' ? MAP_PATH : TREE_PATH;
+  if (screen.area === 'me') return ME_PATH;
   if (screen.tab === 'tools') {
     const tool = DATA_TOOLS.find((t) => t.key === screen.tool) ?? DATA_TOOLS[0];
     return tool.path;
@@ -95,16 +99,18 @@ export function pathForScreen(screen: Screen): string {
 export const SCREEN_PATHS: readonly string[] = [
   TREE_PATH,
   MAP_PATH,
+  ME_PATH,
   ...ADMIN_TABS.filter((t) => t.key !== 'tools').map((t) => t.path),
   ...DATA_TOOLS.map((t) => t.path),
 ];
 
 /**
  * Whether a screen exists in a deployment with these modules on. The tree,
- * Family Tree Info, Directory Users, Theme and the Data Tools always do.
+ * My details, Family Tree Info, Directory Users, Theme and the Data Tools always do.
  */
 export function screenEnabled(screen: Screen, features: FeatureFlags = familyConfig.features): boolean {
   if (screen.area === 'tree') return screen.view !== 'map' || features.map === true;
+  if (screen.area === 'me') return true;
   const tab = ADMIN_TABS.find((t) => t.key === screen.tab);
   return !tab?.feature || features[tab.feature] === true;
 }
@@ -150,6 +156,7 @@ export function screenForPath(pathname: string): Screen | null {
 
   if (target === TREE_PATH) return { area: 'tree', view: 'tree' };
   if (target === MAP_PATH) return { area: 'tree', view: 'map' };
+  if (target === ME_PATH) return { area: 'me' };
 
   const tool = DATA_TOOLS.find((t) => t.path === target);
   if (tool) return { area: 'admin', tab: 'tools', tool: tool.key };
