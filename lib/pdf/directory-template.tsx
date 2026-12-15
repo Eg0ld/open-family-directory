@@ -198,6 +198,7 @@ const styles = StyleSheet.create({
   },
   childSpouse: {
     fontSize: 9,
+    marginLeft: 3,
     color: colors.textLight,
   },
   // Birthday page styles
@@ -625,7 +626,7 @@ function renderChildRow(child: TreeNode) {
       </Text>
       {child.spouse && (
         <Text style={styles.childSpouse}>
-          {' '}m. {child.spouse.firstName} {child.spouse.lastName}
+          m. {child.spouse.firstName} {child.spouse.lastName}
         </Text>
       )}
     </View>
