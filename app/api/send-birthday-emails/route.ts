@@ -15,7 +15,8 @@ import { mailingListRecipients } from '@/lib/email/recipients';
 import { sendGate } from '@/lib/email/sendConfirm';
 import { sendRunReport, type RunReport } from '@/lib/email/runReport';
 import { findNotReached } from '@/lib/email/bounces';
-import { sesAccessFromEnv } from '@/lib/email/sesApi';
+import { mailConfigFromEnv, mailReady } from '@/lib/email/config';
+import { sesAccess } from '@/lib/email/sesRole';
 import type { FamilyMember, BirthdayInfo, SMTPConfig } from '@/types';
 import { featureOff } from '@/lib/feature-gate';
 import { parseLocalDate, ageOnNextBirthday } from '@/lib/dates';
@@ -51,19 +52,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Get SMTP configuration from environment
-    const smtpConfig: SMTPConfig = {
-      host: process.env.SMTP_HOST || '',
-      port: parseInt(process.env.SMTP_PORT || '587'),
-      user: process.env.SMTP_USER || '',
-      password: process.env.SMTP_PASSWORD || '',
-      fromName: process.env.SMTP_FROM_NAME || defaultFromName(),
-      fromEmail: process.env.SMTP_FROM_EMAIL || '',
-      replyToEmail: process.env.SMTP_REPLY_TO_EMAIL || '',
-      replyToName: process.env.SMTP_REPLY_TO_NAME || '',
-    };
+    const smtpConfig = mailConfigFromEnv(process.env, defaultFromName());
 
     // Validate SMTP config
-    if (!smtpConfig.host || !smtpConfig.user || !smtpConfig.password || !smtpConfig.fromEmail) {
+    if (!mailReady(smtpConfig)) {
       return new Response(
         JSON.stringify({ error: 'SMTP configuration is incomplete. Please check environment variables.' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
@@ -205,7 +197,7 @@ export async function POST(request: NextRequest) {
             { db: adminDb, send: (message) => sendEmail({ ...message, config: smtpConfig }) },
             {
               via: 'manual', month, year: yahrzeitYear, counts: c, withoutEmail, finished,
-              bounces: await findNotReached(sesAccessFromEnv(process.env), recipients),
+              bounces: await findNotReached(sesAccess(process.env), recipients),
             }
           );
         let soFar: DeliveryCounts = { total: recipients.length, sent: 0, failed: 0, skipped: 0, errors: [] };

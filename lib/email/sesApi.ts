@@ -2,8 +2,10 @@
  * A read-only window on Amazon SES's v2 API, for the test send's delivery
  * check (lib/email/deliveryCheck.ts): the account-level suppression list,
  * an identity's DKIM state, and whether the account is out of the sandbox.
+ * With SES_ROLE_ARN set the role reads them (lib/email/sesRole.ts) and the
+ * key below is not needed.
  *
- * The app SENDS through SES's SMTP interface (lib/email/smtp.ts). The SMTP
+ * Without the role the app SENDS through SES's SMTP interface (lib/email/smtp.ts). The SMTP
  * password is derived one-way from an IAM secret key, so it cannot sign an
  * API call. This needs its own key, and only reads:
  *   SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY  an IAM user allowed
@@ -44,11 +46,20 @@ export interface SigV4Request {
   service: string;
   accessKeyId: string;
   secretAccessKey: string;
+  /** With a role's short-lived credentials: sent and signed like any header. */
+  sessionToken?: string;
   now: Date;
 }
 
-/** The URL and headers of a request signed with AWS Signature Version 4. */
-export function sigV4(req: SigV4Request): { url: string; headers: Record<string, string>; signature: string } {
+/** A key's two halves, with the third part a signed-in role adds. */
+export interface AwsCredentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string;
+}
+
+/** The URL, headers and body of a request signed with AWS Signature Version 4. */
+export function sigV4(req: SigV4Request): { url: string; headers: Record<string, string>; body?: string; signature: string } {
   const amzDate = req.now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const date = amzDate.slice(0, 8);
   const query = (req.query ?? [])
@@ -59,6 +70,7 @@ export function sigV4(req: SigV4Request): { url: string; headers: Record<string,
   // Every service but S3 encodes the (already encoded) path segments again.
   const canonicalPath = req.path.split('/').map(rfc3986).join('/') || '/';
   const headers: Record<string, string> = { host: req.host, 'x-amz-date': amzDate };
+  if (req.sessionToken) headers['x-amz-security-token'] = req.sessionToken;
   for (const [name, value] of Object.entries(req.headers ?? {})) headers[name.toLowerCase()] = value;
   const names = Object.keys(headers).sort();
   const canonicalHeaders = names.map((n) => `${n}:${headers[n].trim().replace(/\s+/g, ' ')}\n`).join('');
@@ -71,7 +83,7 @@ export function sigV4(req: SigV4Request): { url: string; headers: Record<string,
   const sent: Record<string, string> = { ...headers };
   delete sent.host; // fetch sets it from the URL, to the same value
   sent.authorization = `AWS4-HMAC-SHA256 Credential=${req.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  return { url: `https://${req.host}${req.path}${query ? `?${query}` : ''}`, headers: sent, signature };
+  return { url: `https://${req.host}${req.path}${query ? `?${query}` : ''}`, headers: sent, body: req.body, signature };
 }
 
 /** Why an SES call did not answer: no permission, a key AWS refused, or anything else. */
@@ -134,8 +146,8 @@ const REQUEST_TIMEOUT_MS = 3000;
 
 export function sesReader(options: {
   region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /** A key, or a role signed in to when it is needed. */
+  credentials: AwsCredentials | (() => Promise<AwsCredentials>);
   fetch?: typeof fetch;
   now?: () => Date;
   maxPages?: number;
@@ -146,10 +158,13 @@ export function sesReader(options: {
 
   /** The parsed body, or null for a 404 / NotFoundException. Throws SesApiError otherwise. */
   async function get(path: string, query: Array<[string, string]> = []): Promise<Record<string, unknown> | null> {
-    const signed = sigV4({
-      method: 'GET', host, path, query, region: options.region, service: 'ses',
-      accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey, now: now(),
-    });
+    let credentials: AwsCredentials;
+    try {
+      credentials = typeof options.credentials === 'function' ? await options.credentials() : options.credentials;
+    } catch (error) {
+      throw new SesApiError('bad-key', error instanceof Error ? error.message : 'sign-in');
+    }
+    const signed = sigV4({ method: 'GET', host, path, query, region: options.region, service: 'ses', ...credentials, now: now() });
     let res: Response;
     try {
       res = await doFetch(signed.url, { method: 'GET', headers: signed.headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -219,5 +234,5 @@ export function sesAccessFromEnv(env: Record<string, string | undefined>, fetchI
   if (!accessKeyId || !secretAccessKey) return { missing: smtpRegion ? 'no-key' : 'not-ses' };
   const region = env.SES_REGION?.trim() || smtpRegion;
   if (!region) return { missing: 'no-region' };
-  return { reader: sesReader({ region, accessKeyId, secretAccessKey, fetch: fetchImpl }), region };
+  return { reader: sesReader({ region, credentials: { accessKeyId, secretAccessKey }, fetch: fetchImpl }), region };
 }

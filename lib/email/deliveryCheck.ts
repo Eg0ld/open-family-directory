@@ -542,7 +542,7 @@ async function runCheck(deps: DeliveryCheckDeps, recipients: Array<{ id: string;
     notes.push('SES drops mail to a suppressed address without telling the app. Once the address works again, remove it in the SES console under Suppression list.');
   }
   if (denied.has('bad-key')) {
-    notes.push('SES checks: AWS refused the key (check SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY).');
+    notes.push('SES checks: AWS refused the sign-in (check SES_ROLE_ARN, or SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY).');
   } else if (denied.size > 0) {
     notes.push(`SES checks not readable: the AWS key needs ${PERMISSIONS.filter((p) => denied.has(p)).join(', ')}.`);
   }

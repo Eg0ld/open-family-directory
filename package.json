@@ -24,18 +24,20 @@
     "@hebcal/core": "^6.15.0",
     "@hebcal/hdate": "^0.23.1",
     "@react-pdf/renderer": "^4.9.2",
+    "@types/nodemailer": "^8.0.2",
     "@types/papaparse": "^5.5.1",
     "@upstash/ratelimit": "^2.2.3",
     "@upstash/redis": "^1.41.0",
+    "@vercel/oidc": "^6.0.0",
     "firebase": "^12.19.0",
     "firebase-admin": "^14.5.1",
+    "google-auth-library": "^11.4.0",
     "leaflet": "^1.9.4",
     "next": "^16.4.6",
     "nodemailer": "^10.6.1",
     "papaparse": "^5.7.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@types/nodemailer": "^8.0.2"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

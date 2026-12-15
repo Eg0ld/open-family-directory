@@ -156,6 +156,8 @@ export interface SMTPConfig {
   fromEmail: string;
   replyToEmail?: string;
   replyToName?: string;
+  /** Set: mail goes through this Amazon SES role instead of the server above. */
+  sesRole?: { arn: string; region: string } | null;
 }
 
 export interface ThemeSettings {

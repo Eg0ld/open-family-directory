@@ -13,7 +13,8 @@ import { isRunTime, lastMonthlyEmail } from '@/lib/email/schedule';
 import { deliverToAll, monthKey, type DeliveryCounts } from '@/lib/email/delivery';
 import { claimCronRun, claimFollowUp, cronRunTaken, finishCronRun, firestoreLedger, noteNotReached, releaseFollowUp, startSendLog } from '@/lib/email/deliveryStore';
 import { findNotReached, followUpRun, type FollowUp } from '@/lib/email/bounces';
-import { sesAccessFromEnv } from '@/lib/email/sesApi';
+import { mailConfigFromEnv, mailReady } from '@/lib/email/config';
+import { sesAccess } from '@/lib/email/sesRole';
 import { isVercelPreview } from '@/lib/vercel-preview';
 import { mailingListRecipients } from '@/lib/email/recipients';
 import { sendBounceReport, sendRunReport, type RunReport } from '@/lib/email/runReport';
@@ -27,30 +28,15 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-function smtpConfigFromEnv(): SMTPConfig {
-  return {
-    host: process.env.SMTP_HOST || '',
-    port: parseInt(process.env.SMTP_PORT || '587'),
-    user: process.env.SMTP_USER || '',
-    password: process.env.SMTP_PASSWORD || '',
-    fromName: process.env.SMTP_FROM_NAME || defaultFromName(),
-    fromEmail: process.env.SMTP_FROM_EMAIL || '',
-    replyToEmail: process.env.SMTP_REPLY_TO_EMAIL || '',
-    replyToName: process.env.SMTP_REPLY_TO_NAME || '',
-  };
-}
-
-const smtpReady = (c: SMTPConfig) => Boolean(c.host && c.user && c.password && c.fromEmail);
-
 /** The day after a run: who bounced since its report (lib/email/bounces.ts). Never an error. */
 async function followUp(now: Date): Promise<FollowUp | 'off' | 'error'> {
-  const smtpConfig = smtpConfigFromEnv();
-  if (!isEnabled('email') || !smtpReady(smtpConfig)) return 'off';
+  const smtpConfig = mailConfigFromEnv(process.env, defaultFromName());
+  if (!isEnabled('email') || !mailReady(smtpConfig)) return 'off';
   const last = lastMonthlyEmail(now);
   const key = monthKey(last.year, last.month);
   try {
     return await followUpRun({
-      ses: sesAccessFromEnv(process.env),
+      ses: sesAccess(process.env),
       claim: () => claimFollowUp(adminDb, key, now),
       release: () => releaseFollowUp(adminDb, key),
       recipients: async () => (await mailingListRecipients(adminDb)).recipients,
@@ -152,10 +138,10 @@ export async function GET(request: NextRequest) {
     const currentMonth = new Date().getMonth();
     const nextMonth = (currentMonth + 1) % 12;
 
-    const smtpConfig = smtpConfigFromEnv();
+    const smtpConfig = mailConfigFromEnv(process.env, defaultFromName());
 
     // Validate SMTP config
-    if (!smtpReady(smtpConfig)) {
+    if (!mailReady(smtpConfig)) {
       console.error('SMTP configuration is incomplete');
       return Response.json({ error: 'SMTP configuration is incomplete' }, { status: 500 });
     }
@@ -276,7 +262,7 @@ export async function GET(request: NextRequest) {
     // The report to the admins (lib/email/runReport.ts): after the run, and
     // never an error. If the run throws part-way it reports the counts so far.
     const report = async (c: RunReport['counts'], finished: boolean) => {
-      const bounces = await findNotReached(sesAccessFromEnv(process.env), recipients);
+      const bounces = await findNotReached(sesAccess(process.env), recipients);
       if (bounces.state === 'checked') {
         await noteNotReached(adminDb, key, bounces.people.map((p) => p.userId)).catch((error) => {
           console.error('Could not note who was not reached:', error instanceof Error ? error.name : typeof error);

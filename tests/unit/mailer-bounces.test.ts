@@ -169,8 +169,8 @@ test('the last run\'s month: December from its run until January\'s', () => {
 test('wiring: both sends look people up for the report, and only the cron looks back', () => {
   const cron = readFileSync(join(ROOT, 'app/api/cron/send-birthday-emails/route.ts'), 'utf8');
   const manual = readFileSync(join(ROOT, 'app/api/send-birthday-emails/route.ts'), 'utf8');
-  assert.match(cron, /findNotReached\(sesAccessFromEnv\(process\.env\), recipients\)/);
-  assert.match(manual, /findNotReached\(sesAccessFromEnv\(process\.env\), recipients\)/);
+  assert.match(cron, /findNotReached\(sesAccess\(process\.env\), recipients\)/);
+  assert.match(manual, /findNotReached\(sesAccess\(process\.env\), recipients\)/);
   assert.match(cron, /followUp: await followUp\(firedAt\)/);
   // Ids only are stored; addresses go in the email to the admins alone.
   assert.match(cron, /noteNotReached\(adminDb, key, bounces\.people\.map\(\(p\) => p\.userId\)\)/);

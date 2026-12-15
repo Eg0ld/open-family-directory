@@ -260,7 +260,7 @@ test('SES: no key, no permission, and a refused key each say so plainly', async 
   assert.ok(!noRights.notes.some((n) => /could not be checked this time/.test(n)), 'AccessDenied is not reported twice');
 
   const badKey = await checkDelivery({ dns, ses: fakeSes({ suppressed: new SesApiError('bad-key', 'UnrecognizedClientException') }).access }, list);
-  assert.ok(badKey.notes.some((n) => /AWS refused the key/.test(n)));
+  assert.ok(badKey.notes.some((n) => /AWS refused the sign-in/.test(n)));
 });
 
 test('failed sends: flagged when the latest month failed, not when a later one went through', async () => {
@@ -361,7 +361,7 @@ test('the SES reader pages the suppression list, signs every call, and reads DKI
     if (url.pathname === '/v2/email/account') return { status: 200, body: { ProductionAccessEnabled: false, SendingEnabled: true } };
     return { status: 404, type: 'NotFoundException' };
   });
-  const reader = sesReader({ region: 'us-east-1', accessKeyId: 'AKIDTEST', secretAccessKey: 'secret', fetch: doFetch, now: () => new Date('2026-11-11T00:00:00Z') });
+  const reader = sesReader({ region: 'us-east-1', credentials: { accessKeyId: 'AKIDTEST', secretAccessKey: 'secret' }, fetch: doFetch, now: () => new Date('2026-11-11T00:00:00Z') });
 
   assert.deepEqual(await reader.listSuppressed(Date.now() + 5000), {
     addresses: [{ email: 'a@x.org', reason: 'BOUNCE' }, { email: 'b@x.org', reason: 'COMPLAINT' }],
@@ -383,7 +383,7 @@ test('the SES reader pages the suppression list, signs every call, and reads DKI
 test('SES errors: AccessDenied and a refused key are told apart; the AWS message is never kept', async () => {
   const run = async (status: number, type: string) => {
     const { doFetch } = fakeFetch(() => ({ status, type, body: { message: 'User: arn:aws:iam::123456789012:user/smtp is not authorized' } }));
-    const reader = sesReader({ region: 'us-east-1', accessKeyId: 'A', secretAccessKey: 'S', fetch: doFetch });
+    const reader = sesReader({ region: 'us-east-1', credentials: { accessKeyId: 'A', secretAccessKey: 'S' }, fetch: doFetch });
     return reader.getAccount().then(() => null, (error: SesApiError) => error);
   };
   const denied = await run(403, 'AccessDeniedException:http://internal.amazon.com/coral/');

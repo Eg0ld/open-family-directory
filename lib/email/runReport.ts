@@ -52,7 +52,7 @@ export interface RunReport {
 }
 
 const UNCHECKED: Record<'no-key' | 'no-region' | 'failed', string> = {
-  'no-key': 'not checked (it needs a read-only Amazon SES key: SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY)',
+  'no-key': 'not checked (it needs a read-only Amazon SES key: SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY, or SES_ROLE_ARN)',
   'no-region': 'not checked (set SES_REGION)',
   failed: 'could not be checked this time',
 };

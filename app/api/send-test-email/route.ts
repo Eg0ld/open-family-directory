@@ -13,7 +13,8 @@ import { auditAction } from '@/lib/audit-log';
 import { sendTestEmail } from '@/lib/email/testSend';
 import { checkDelivery } from '@/lib/email/deliveryCheck';
 import { ledgerEntries } from '@/lib/email/deliveryStore';
-import { sesAccessFromEnv } from '@/lib/email/sesApi';
+import { mailConfigFromEnv, mailReady } from '@/lib/email/config';
+import { sesAccess } from '@/lib/email/sesRole';
 import type { FamilyMember, BirthdayInfo, SMTPConfig } from '@/types';
 import { featureOff } from '@/lib/feature-gate';
 import { parseLocalDate, ageOnNextBirthday } from '@/lib/dates';
@@ -59,19 +60,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Get SMTP configuration from environment
-    const smtpConfig: SMTPConfig = {
-      host: process.env.SMTP_HOST || '',
-      port: parseInt(process.env.SMTP_PORT || '587'),
-      user: process.env.SMTP_USER || '',
-      password: process.env.SMTP_PASSWORD || '',
-      fromName: process.env.SMTP_FROM_NAME || defaultFromName(),
-      fromEmail: process.env.SMTP_FROM_EMAIL || '',
-      replyToEmail: process.env.SMTP_REPLY_TO_EMAIL || '',
-      replyToName: process.env.SMTP_REPLY_TO_NAME || '',
-    };
+    const smtpConfig = mailConfigFromEnv(process.env, defaultFromName());
 
     // Validate SMTP config
-    if (!smtpConfig.host || !smtpConfig.user || !smtpConfig.password || !smtpConfig.fromEmail) {
+    if (!mailReady(smtpConfig)) {
       return Response.json(
         { error: 'SMTP configuration is incomplete. Please check environment variables.' },
         { status: 500 }
@@ -150,7 +142,7 @@ export async function POST(request: NextRequest) {
         return await checkDelivery(
           {
             dns,
-            ses: sesAccessFromEnv(process.env),
+            ses: sesAccess(process.env),
             recentSends: () => ledgerEntries(adminDb, ledgerMonths),
             fromEmail: smtpConfig.fromEmail,
           },

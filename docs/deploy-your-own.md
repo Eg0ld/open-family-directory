@@ -63,6 +63,9 @@ a Vercel project from it, and asks for these values:
 | `FIREBASE_ADMIN_CLIENT_EMAIL` | `client_email` from that file |
 | `FIREBASE_ADMIN_PRIVATE_KEY` | `private_key` from that file: everything between the quotes, from `-----BEGIN PRIVATE KEY-----` to `-----END PRIVATE KEY-----\n` |
 
+Rather not store a private key? Deploy with it first, then follow
+[`keyless.md`](keyless.md), which replaces it with short-lived sign-ins.
+
 Then **Deploy**. The first build takes a few minutes. Your site's address is
 shown at the end (something like `family-directory-xyz.vercel.app`).
 
