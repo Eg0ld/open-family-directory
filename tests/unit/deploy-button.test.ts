@@ -22,10 +22,10 @@ test('the button asks for documented variables, explains each, and pre-fills no 
   assert.equal(link.searchParams.get('repository-url'), 'https://github.com/Eg0ld/open-family-directory');
   const names = (link.searchParams.get('env') ?? '').split(',');
   assert.ok(names.length > 0);
-  const example = read('.env.example');
+  const reference = read('docs/deployment-config.md');
   const guide = read('docs/deploy-your-own.md');
   for (const name of names) {
-    assert.match(example, new RegExp(`^${name}=`, 'm'), `${name} is in .env.example`);
+    assert.ok(reference.includes(name) || name.startsWith('NEXT_PUBLIC_FIREBASE_'), `${name} is in the reference`);
     assert.ok(guide.includes(`| \`${name}\` |`), `${name} has a row in the guide's table`);
   }
   for (const name of Object.keys(JSON.parse(link.searchParams.get('envDefaults') ?? '{}'))) {

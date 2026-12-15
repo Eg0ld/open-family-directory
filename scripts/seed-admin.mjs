@@ -9,7 +9,7 @@
  * Usage:
  *   node scripts/seed-admin.mjs <email> [password] [firstName] [lastName]
  *
- * Requires FIREBASE_ADMIN_* credentials in .env.local (see .env.example).
+ * Requires FIREBASE_ADMIN_* credentials in .env.local (see docs/deployment-config.md).
  */
 import { config as loadEnv } from 'dotenv';
 import { randomBytes } from 'node:crypto';
@@ -35,7 +35,7 @@ const lastName = lastNameArg || 'User';
 const { FIREBASE_ADMIN_PROJECT_ID, FIREBASE_ADMIN_CLIENT_EMAIL, FIREBASE_ADMIN_PRIVATE_KEY } = process.env;
 
 if (!FIREBASE_ADMIN_PROJECT_ID || !FIREBASE_ADMIN_CLIENT_EMAIL || !FIREBASE_ADMIN_PRIVATE_KEY) {
-  console.error('Missing FIREBASE_ADMIN_* env vars. Add them to .env.local (see .env.example).');
+  console.error('Missing FIREBASE_ADMIN_* env vars. Add them to .env.local (see docs/deployment-config.md).');
   process.exit(1);
 }
 

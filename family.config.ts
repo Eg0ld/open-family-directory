@@ -93,7 +93,7 @@ export const DEFAULT_FEATURES: Readonly<FeatureFlags> = {
   biographies: true,
 };
 
-/** The NEXT_PUBLIC_* names this file reads. Documented in .env.example and docs/deployment-config.md. */
+/** The NEXT_PUBLIC_* names this file reads. Documented in docs/deployment-config.md. */
 export interface FamilyConfigEnv {
   NEXT_PUBLIC_SITE_NAME?: string;
   NEXT_PUBLIC_FAMILY_NAME?: string;

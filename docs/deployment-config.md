@@ -92,10 +92,24 @@ that data.
 
 ## Secrets (never `NEXT_PUBLIC_`)
 
-See `.env.example` for the full list: the Firebase Admin credentials, SMTP,
-`CRON_SECRET` (the cron refuses every call without it), Upstash (sign-in
-fails closed in production without it), and the optional Nominatim and
-rate-limit settings.
+| Variable | What it is |
+|---|---|
+| `FIREBASE_ADMIN_PROJECT_ID` | The Firebase project |
+| `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` | Its service account's key; write the key's line breaks as `\n` |
+| `GCP_WORKLOAD_PROVIDER`, `GCP_SERVICE_ACCOUNT` | On Vercel, instead of that key ([keyless.md](keyless.md)) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | The mail server for the monthly email (port 587 unless set) |
+| `SMTP_FROM_NAME`, `SMTP_REPLY_TO_EMAIL`, `SMTP_REPLY_TO_NAME` | Optional: the sender's name (default: the site name), and where replies go |
+| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` | Optional, with Amazon SES: a read-only key for the delivery check and the bounce report. It needs `ses:ListSuppressedDestinations`, `ses:GetEmailIdentity` and `ses:GetAccount`. Not `AWS_*` names: Vercel reserves those |
+| `SES_ROLE_ARN` | On Vercel, a role instead of that key and the mail login ([keyless.md](keyless.md)) |
+| `SES_REGION` | The SES region, when `SMTP_HOST` doesn't name it |
+| `CRON_SECRET` | Required in production: a long random string (`openssl rand -base64 32`). The monthly job refuses every call without it |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis, for sessions and rate limits; Vercel's integration sets them. Required in production: without them sign-in answers 503 |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | The same pair, for a database made in Upstash |
+| `RATE_LIMIT_PREFIX` | Optional: keeps several apps apart in one Redis (default: the app slug) |
+| `NOMINATIM_USER_AGENT`, `NOMINATIM_EMAIL`, `NOMINATIM_BASE_URL` | Optional: how the map's geocoder introduces itself, and which server it asks |
+
+The six public `NEXT_PUBLIC_FIREBASE_*` values come from the Firebase web app
+([deploy-your-own.md](deploy-your-own.md#2-your-copy-and-your-site)).
 
 ## Checking a deployment's config
 

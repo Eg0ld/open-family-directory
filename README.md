@@ -82,8 +82,8 @@ About 15 minutes.
    database: Storage → Upstash), then deploy. The monthly cron is in
    `vercel.json`; it sends nothing until an admin turns the monthly email on.
 
-Doing it by hand instead of the wizard: copy `.env.example` to `.env.local`
-and fill it in, then `npm run seed:admin you@example.com` and, optionally,
+Doing it by hand instead of the wizard: write the variables in
+[docs/deployment-config.md](docs/deployment-config.md) into `.env.local`, then `npm run seed:admin you@example.com` and, optionally,
 `npm run import:family` (or `npm run import:family path/to/family.json`).
 
 ## Configuration
@@ -91,8 +91,8 @@ and fill it in, then `npm run seed:admin you@example.com` and, optionally,
 Everything that makes a deployment one family's is configuration, never
 code: names, modules and secrets in the environment, admin edits (theme,
 email wording, the monthly switch, the root of the tree) in Firestore.
-`.env.example` lists every variable; [docs/deployment-config.md](docs/deployment-config.md)
-explains them and which layer wins.
+[docs/deployment-config.md](docs/deployment-config.md) lists every variable and
+says which layer wins.
 
 ## Checks
 
