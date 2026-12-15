@@ -76,9 +76,9 @@ export interface FamilyConfig {
   memorial: MemorialWording;
   /**
    * Family member id to use as the root of the tree, when the admin has not
-   * picked one in the app (settings/rootMember wins). Optional: without
-   * either, the tree starts from a member who has children and no parents
-   * on record.
+   * picked one in the app (settings/theme.rootMemberId wins). Optional:
+   * without either, the tree picks the head of the largest line
+   * (lib/family-root.ts).
    */
   rootMemberId?: string;
 }

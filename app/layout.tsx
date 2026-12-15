@@ -4,7 +4,7 @@ import { Playfair_Display, Crimson_Text, Source_Sans_3 } from 'next/font/google'
 import './globals.css';
 import { AuthProvider } from '@/components/auth/AuthContext';
 import { FamilyProvider } from '@/components/family/FamilyContext';
-import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { SavedTheme, ThemeProvider } from '@/components/theme/ThemeProvider';
 import { familyConfig } from '@/family.config';
 
 const playfair = Playfair_Display({
@@ -49,6 +49,7 @@ export default async function RootLayout({
       <body>
         <ThemeProvider>
           <AuthProvider>
+            <SavedTheme />
             <FamilyProvider>{children}</FamilyProvider>
           </AuthProvider>
         </ThemeProvider>

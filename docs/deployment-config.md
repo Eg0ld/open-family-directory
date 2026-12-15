@@ -19,7 +19,7 @@ At runtime, for anything that exists in more than one place:
 
 | Layer | Where | Edited by | Examples |
 |---|---|---|---|
-| 1. Firestore `settings/*` | the family's Firebase project | an admin, in the app | `theme` (site name, colours, fonts, root member), `emailTemplate` (subject, wording, memorial style), `monthlyMailer` (the on/off switch) |
+| 1. Firestore `settings/*` | the family's Firebase project | an admin, in the app | `theme` (the printed directory's name, colours, root member), `emailTemplate` (subject, wording, memorial style), `monthlyMailer` (the on/off switch) |
 | 2. Deployment env | Vercel project settings | whoever deploys | `NEXT_PUBLIC_SITE_NAME`, `NEXT_PUBLIC_FEATURE_MAP` |
 | 3. Defaults | `family.config.ts` | nobody (code) | "Family Directory", the default colours |
 
@@ -33,7 +33,7 @@ in Vercel needs a redeploy.
 | `NEXT_PUBLIC_SITE_NAME` | `Family Directory` | Page titles, the header, the sign-in screen, the PDF and its file name, the email footer and sender name |
 | `NEXT_PUBLIC_FAMILY_NAME` | `Family` | Email signature ("The Smith Family") and the default subject ("… Birthday Reminders - Smith Family") |
 | `NEXT_PUBLIC_SITE_DESCRIPTION` | a generic line | Page metadata |
-| `NEXT_PUBLIC_SUPPORT_CONTACT` | blank ("an administrator") | The message shown to someone who is not on the list |
+| `NEXT_PUBLIC_SUPPORT_CONTACT` | blank ("an administrator") | Who to contact, in the sign-in check's answer for someone who is not on the list. The sign-in screen itself says only "your family administrator" |
 | `NEXT_PUBLIC_APP_SLUG` | `ofd` | Browser storage keys (`<slug>.session.start`), the session-expired event, the rate-limit key prefix, the geocoder's User-Agent |
 | `NEXT_PUBLIC_SITE_URL` | blank | The geocoder's User-Agent (Nominatim asks for a contact) |
 | `NEXT_PUBLIC_ROOT_MEMBER_ID` | blank | The member the tree and the PDF start from when no admin has picked one in Theme settings. Blank: the member with no recorded parents who heads the largest line (`lib/family-root.ts`). Nothing is ever chosen by name. |
