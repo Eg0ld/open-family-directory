@@ -10,6 +10,7 @@ import { adminDb } from './firebase/admin';
 import { requireCsrf } from './csrf';
 import { checkAbsolute } from './auth/session';
 import { checkTokenSession } from './auth/session-store';
+import { findOwnRecord, firestoreWhitelistLookup, linkedToAnother } from './auth/whitelist';
 import { SESSION_EXPIRED_CODE, SESSION_CHECK_UNAVAILABLE_CODE, SESSION_CHECK_UNAVAILABLE_ERROR, SESSION_EXPIRED_ERROR } from './auth/session-policy';
 
 export interface AuthResult {
@@ -57,36 +58,14 @@ async function findWhitelistUser(
     return null;
   }
 
-  // 1. Match by linked auth UID (set during account linking).
-  const byUid = await adminDb
-    .collection('users')
-    .where('authUid', '==', uid)
-    .limit(1)
-    .get();
-
-  if (!byUid.empty) {
-    const doc = byUid.docs[0];
-    return { id: doc.id, ...doc.data() } as WhitelistUser;
-  }
-
-  // 2. Fallback: match by Firebase-verified email across the whitelist fields.
-  // An unverified email proves nothing (see above), so it never matches.
-  const normalizedEmail = email?.toLowerCase().trim();
-  if (normalizedEmail && emailVerified === true) {
-    for (const field of ['email', 'email2', 'email3'] as const) {
-      const snap = await adminDb
-        .collection('users')
-        .where(field, '==', normalizedEmail)
-        .limit(1)
-        .get();
-      if (!snap.empty) {
-        const doc = snap.docs[0];
-        return { id: doc.id, ...doc.data() } as WhitelistUser;
-      }
-    }
-  }
-
-  return null;
+  const own = await findOwnRecord(
+    { uid, email, emailVerified: emailVerified === true },
+    firestoreWhitelistLookup(adminDb)
+  );
+  // A record linked to another account is that account's: link-account has
+  // refused this one, and a matching address does not let it in either.
+  if (own.kind !== 'member' || linkedToAnother(own.record, uid)) return null;
+  return { ...own.record.data, id: own.record.id } as WhitelistUser;
 }
 
 /**

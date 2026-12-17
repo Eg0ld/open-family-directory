@@ -607,6 +607,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error };
       }
 
+      // Linked to another account that still exists: that one is the way in.
+      if (linkOutcome && linkResult.status === 409) {
+        signingInRef.current = false;
+        return rejectSignIn(linkOutcome.message);
+      }
+
       // Other link failures are not fatal here (as before): a member already
       // linked to this account is still accepted by the API routes.
       // completeSignIn turns the account away only if the server confirms

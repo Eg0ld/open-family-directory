@@ -74,6 +74,16 @@ export async function findOwnRecord(
   return byEmail ? { kind: 'member', record: byEmail, via: 'email' } : { kind: 'not-member' };
 }
 
+/**
+ * Whether a record found by its address is already linked to someone else's
+ * account. Only link-account may go on from there: it checks whether that
+ * account still exists, and links the record again when it does not.
+ */
+export function linkedToAnother(record: WhitelistRecord, uid: string): boolean {
+  const { authUid } = record.data;
+  return typeof authUid === 'string' && authUid !== '' && authUid !== uid;
+}
+
 export const NOT_ON_LIST_MESSAGE = notAuthorizedMessage();
 
 export const VERIFY_FIRST_MESSAGE = 'Please verify your email address before signing in.';
@@ -163,7 +173,8 @@ export function createCheckWhitelistHandler(deps: CheckWhitelistDeps) {
     }
 
     try {
-      const result = await findOwnRecord(caller, deps.lookup);
+      let result = await findOwnRecord(caller, deps.lookup);
+      if (result.kind === 'member' && linkedToAnother(result.record, caller.uid)) result = { kind: 'not-member' };
       if (result.kind === 'member' && deps.sessionAlive) {
         const alive = await deps.sessionAlive(decoded);
         if (alive === 'unavailable') {

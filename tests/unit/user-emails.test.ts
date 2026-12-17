@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { maskEmail, normalizeUserEmails, planEmailBackfill } from '../../lib/users/emails.ts';
+import { addressTaken, maskEmail, normalizeUserEmails, planEmailBackfill, type UserEmailField } from '../../lib/users/emails.ts';
 
 test('mixed case and spaces are stored the way sign-in looks them up', () => {
   const r = normalizeUserEmails({ email: ' Jane@Gmail.com ', email2: 'JANE.Work@Example.COM', email3: '' });
@@ -57,4 +57,17 @@ test('maskEmail keeps the first letter and the domain only', () => {
   assert.equal(maskEmail('jane@gmail.com'), 'j***@gmail.com');
   assert.equal(maskEmail('x'), 'x***');
   assert.equal(maskEmail(''), '');
+});
+
+test('an address on another record is taken, in whichever field it is there; the record being edited does not count', async () => {
+  const records = [
+    { id: 'jane', email: 'jane@example.com', email2: 'family@example.com' },
+    { id: 'sam', email: 'sam@example.com', email2: '' },
+  ];
+  const holders = async (field: UserEmailField, address: string) =>
+    records.filter((r) => (r as Record<string, string>)[field] === address);
+  assert.equal(await addressTaken(['new@example.com', 'family@example.com'], holders), 'family@example.com');
+  assert.equal(await addressTaken(['family@example.com'], holders, 'sam'), 'family@example.com');
+  assert.equal(await addressTaken(['jane@example.com', 'family@example.com'], holders, 'jane'), null);
+  assert.equal(await addressTaken(['new@example.com', '', undefined], holders), null);
 });

@@ -10,10 +10,15 @@ import { refreshMembersGeo } from '@/lib/geo/server';
 import { revokeAccountSessions } from '@/lib/auth/session-store';
 import { auditAction } from '@/lib/audit-log';
 import { changedFieldNames, roleChange, roleOf } from '@/lib/audit-details';
-import { normalizeUserEmails } from '@/lib/users/emails';
+import { USER_EMAIL_FIELDS, addressTaken, normalizeUserEmails, type UserEmailField } from '@/lib/users/emails';
+import { normalizeEmail } from '@/lib/auth/whitelist';
 import { USER_NOTES_COLLECTION, notesText, withNotes } from '@/lib/users/notes';
 
 export const runtime = 'nodejs';
+
+// Two are enough: one may be the record being edited.
+const recordsWith = async (field: UserEmailField, address: string) =>
+  (await adminDb.collection('users').where(field, '==', address).limit(2).get()).docs;
 
 // GET - Get all users (Admin only)
 export async function GET(request: NextRequest) {
@@ -96,34 +101,9 @@ export async function POST(request: NextRequest) {
     const { email2, email3 } = normalized.emails;
     const normalizedEmail = normalized.emails.email!;
 
-    // Check if email already exists in whitelist (optimized queries)
-    let existingUser = await adminDb
-      .collection('users')
-      .where('email', '==', normalizedEmail)
-      .limit(1)
-      .get();
-
-    if (existingUser.empty) {
-      existingUser = await adminDb
-        .collection('users')
-        .where('email2', '==', normalizedEmail)
-        .limit(1)
-        .get();
-    }
-
-    if (existingUser.empty) {
-      existingUser = await adminDb
-        .collection('users')
-        .where('email3', '==', normalizedEmail)
-        .limit(1)
-        .get();
-    }
-
-    if (!existingUser.empty) {
-      return Response.json(
-        { error: 'A user with this email already exists in the whitelist' },
-        { status: 400 }
-      );
+    const taken = await addressTaken([normalizedEmail, email2, email3], recordsWith);
+    if (taken) {
+      return Response.json({ error: `${taken} is already on another member's record` }, { status: 400 });
     }
 
     // Create user document in Firestore (whitelist entry)
@@ -243,6 +223,12 @@ export async function PUT(request: NextRequest) {
     const userDoc = await adminDb.collection('users').doc(userId).get();
     if (!userDoc.exists) {
       return Response.json({ error: 'User not found' }, { status: 404 });
+    }
+    // Only addresses new to this record, so one that is already shared does not block every other edit.
+    const had = USER_EMAIL_FIELDS.map((field) => normalizeEmail(userDoc.data()?.[field]));
+    const taken = await addressTaken([email, email2, email3].filter((each) => each && !had.includes(each)), recordsWith, userId);
+    if (taken) {
+      return Response.json({ error: `${taken} is already on another member's record` }, { status: 400 });
     }
 
     // Update Firestore document
