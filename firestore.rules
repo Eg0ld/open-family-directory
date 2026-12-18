@@ -3,114 +3,127 @@ rules_version = '2';
 /**
  * Firestore Security Rules for Open Family Directory
  *
- * SECURITY PRINCIPLES:
- * 1. Deny by default - if not explicitly allowed, access is denied
- * 2. All authenticated users can READ family data (whitelisted users only)
- * 3. Only admins can WRITE data (via API routes with Admin SDK)
- * 4. Admin operations bypass rules via Firebase Admin SDK
+ * These rules govern ONLY the browser (client SDK / REST with a Firebase ID
+ * token). Every API route and script uses the Firebase Admin SDK, which
+ * bypasses rules entirely, so server-side behaviour is unaffected by this file.
  *
- * IMPORTANT: These rules protect against DIRECT Firestore access.
- * API routes use Admin SDK which bypasses these rules.
+ * WHO CAN GET A TOKEN: anyone. Email/password sign-up is open and the web API
+ * key is public, so "request.auth != null" only proves someone registered with
+ * this Firebase project. It says nothing about family membership. Membership
+ * is decided server-side (lib/api-auth.ts verifyAuth), so the rules grant the
+ * browser nothing beyond what the app's own client code actually reads.
  *
- * MULTI-TENANCY: in managed mode each family lives in its own NAMED database
- * (databaseId == familyId) but all databases share ONE Firebase project, so a
- * valid token for family A is technically accepted against family B's database.
- * These rules are therefore tenant-aware: the `{database}` wildcard is bound to
- * the tenant, and admin/membership is asserted against the claim issued FOR
- * that specific database. All product data access goes through API routes
- * (Admin SDK), so direct-client reads are restricted to the tenant admin.
+ * WHAT THE CLIENT READS (traced 2026-09): exactly one call.
+ *   components/auth/AuthContext.tsx loadUserData():
+ *     getDoc(doc(db, 'users', <whitelist record id>))
+ * Family data, settings, theme, email template and logs all come from API
+ * routes (e.g. /api/family). lib/firebase/family.ts still exports client
+ * CRUD helpers (getAllFamilyMembers, addFamilyMember, ...) but nothing imports
+ * them; they would be denied by these rules. If you add a new client-SDK read
+ * or write, add a narrowly scoped rule for it here and a test in
+ * tests/firestore-rules/.
+ *
+ * NO CUSTOM CLAIMS: /api/auth/link-account still sets `whitelisted` and
+ * `admin` claims, but nothing here depends on them. Claims are never revoked
+ * (demoting an admin or removing a member leaves the old claim on the token),
+ * so they are not a safe basis for access decisions.
+ *
+ * SHARED PROJECT: the retired open-family-directory fork uses the same
+ * Firebase project and the same (default) database. Its client code makes no
+ * Firestore calls, so these rules do not affect it, but deploying that repo's
+ * firestore.rules would REPLACE this ruleset. Deploy rules only from here.
+ *
+ * DEPLOY: rules are not deployed by merging. Deploy deliberately with
+ *   npx firebase-tools deploy --only firestore:rules --project <your-firebase-project-id>
  */
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ============================================================
-    // HELPER FUNCTIONS
-    // ============================================================
-
-    // Check if user is authenticated
-    function isAuthenticated() {
+    function signedIn() {
       return request.auth != null;
     }
 
-    // Check if user owns the document
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    // Tenant-scoped custom claims issued by provision-tenant:
-    //   tenantRoles == { "<databaseId>": "admin" }
-    // Self-host uses the default database and the seed sets { admin: true }.
-    function tenantRoles() {
-      return request.auth.token.get('tenantRoles', {});
-    }
-
-    // True when the caller is an admin OF THIS database (not merely an admin
-    // somewhere in the shared project). This is the claim shape actually issued
-    // — the previous `token.admin == true` check was dead in managed mode.
-    function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.get('admin', false) == true ||
-        tenantRoles().get(database, '') == 'admin'
-      );
-    }
-
     // ============================================================
-    // FAMILY DATA - Admin-only direct read; product reads go via API routes
+    // USERS - the whitelist (one record per person allowed to sign in)
     // ============================================================
-
-    // Family members. Direct client reads are restricted to the tenant admin so
-    // a foreign token cannot dump another family's directory via the client SDK.
-    // Regular members receive this data through tenant-scoped API routes.
-    match /familyMembers/{memberId} {
-      allow read: if isAdmin();
-      // Write operations go through API routes (Admin SDK bypasses rules)
-      allow write: if false;
-    }
-
-    // ============================================================
-    // USER ACCOUNTS
-    // ============================================================
-
-    // Users collection - users can read their own, admins can read all
+    // A signed-in person may GET their own record, and nothing else.
+    // "Own" means either:
+    //   * the record is linked to their account: authUid is written only by
+    //     /api/auth/link-account (Admin SDK), after it has checked a verified
+    //     email or an existing link to the same uid; or
+    //   * the record's id IS their uid: /api/users/bulk-import creates the
+    //     Auth account first and keys the record by its uid.
+    // No list/query (no enumerating other members' contact details), and no
+    // writes: role, email and authUid are changed only through admin API
+    // routes, so a member cannot edit their record or make themselves admin.
+    // Admins read other members' records through /api/users, not here.
+    // A get returns EVERY field, so nothing an admin writes about a member
+    // belongs on this record: admin notes live in userNotes (below).
     match /users/{userId} {
-      // Users can read their own document; tenant admins can read all.
-      allow read: if isOwner(userId) || isAdmin();
-      // Write operations go through API routes
-      allow write: if false;
+      allow get: if signedIn() && (
+        userId == request.auth.uid ||
+        resource.data.get('authUid', null) == request.auth.uid
+      );
+      allow list, create, update, delete: if false;
     }
 
     // ============================================================
-    // APP SETTINGS
+    // NO DIRECT CLIENT ACCESS - API routes (Admin SDK) only
     // ============================================================
+    // Listed explicitly so the intent is visible; the catch-all below would
+    // deny them anyway.
 
-    // Settings (theme, email templates) - tenant admin only via client SDK.
+    // Admin notes about a whitelist member, keyed by the users record id
+    // (lib/users/notes.ts). Read and written only by /api/users.
+    match /userNotes/{userId} {
+      allow read, write: if false;
+    }
+
+    // Family members (names, birth/death dates, addresses, phones, emails).
+    // Read via /api/family and friends; written by admin API routes.
+    match /familyMembers/{memberId} {
+      allow read, write: if false;
+    }
+
+    // settings/theme, settings/emailTemplate, settings/cron (the retired
+    // fork's sender switch). Read and written only by admin API routes and
+    // scripts, so no client can switch the cron back on or edit the template.
     match /settings/{settingId} {
-      allow read: if isAdmin();
-      // Write operations go through API routes
-      allow write: if false;
+      allow read, write: if false;
     }
 
-    // ============================================================
-    // LOGS - No direct client access
-    // ============================================================
-
-    // Audit logs - no direct client access (admin only via API)
     match /audit_logs/{logId} {
       allow read, write: if false;
     }
 
-    // Email logs - no direct client access
     match /emailLogs/{logId} {
       allow read, write: if false;
     }
 
-    // ============================================================
-    // CATCH-ALL RULE
-    // ============================================================
+    // Monthly email delivery ledger and the cron's once-a-month lock
+    // (lib/email/deliveryStore.ts): who was sent which month's email, by
+    // user id. Written and read only by the send routes (Admin SDK).
+    match /emailDeliveries/{document=**} {
+      allow read, write: if false;
+    }
 
-    // Deny access to any collection not explicitly defined above
-    // This is a security best practice - deny by default
+    match /emailCronRuns/{runId} {
+      allow read, write: if false;
+    }
+
+    // Family map geocoder cache: normalised "city, region, country" -> rounded
+    // lat/lng. Written and read only by lib/geo on the server (Admin SDK) and
+    // scripts/backfill-member-geo.ts. Map pins reach the browser on the
+    // family member records from /api/family, never from here.
+    match /geocodeCache/{placeId} {
+      allow read, write: if false;
+    }
+
+    // ============================================================
+    // CATCH-ALL - deny anything not granted above (including the fork's
+    // `tenants` collection and any subcollection)
+    // ============================================================
     match /{document=**} {
       allow read, write: if false;
     }

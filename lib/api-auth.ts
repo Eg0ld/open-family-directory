@@ -6,28 +6,77 @@
 import { getAuth } from 'firebase-admin/auth';
 import { getApps } from 'firebase-admin/app';
 import { NextRequest, NextResponse } from 'next/server';
-import { assertTenantMembership } from './tenant';
+import { adminDb } from './firebase/admin';
 import { requireCsrf } from './csrf';
+import { checkAbsolute } from './auth/session';
+import { checkTokenSession } from './auth/session-store';
+import { findOwnRecord, firestoreWhitelistLookup, linkedToAnother } from './auth/whitelist';
+import { SESSION_EXPIRED_CODE, SESSION_CHECK_UNAVAILABLE_CODE, SESSION_CHECK_UNAVAILABLE_ERROR, SESSION_EXPIRED_ERROR } from './auth/session-policy';
 
 export interface AuthResult {
   authenticated: boolean;
   userId?: string;
   email?: string;
   isAdmin?: boolean;
-  /** Set when the token is valid but the caller is not a member of the
-   *  Host-derived tenant. Callers should respond 403, not 401. */
-  forbidden?: boolean;
+  /** id of the matched `users` whitelist record (not the auth uid) */
+  whitelistId?: string;
+  /** When the caller actually signed in (the token's auth_time, seconds). */
+  authTime?: number;
   error?: string;
+}
+
+interface WhitelistUser {
+  id: string;
+  role?: string;
+  hasAccount?: boolean;
+  authUid?: string;
+}
+
+/**
+ * Look up the whitelisted `users` doc that corresponds to an authenticated token.
+ *
+ * This is the server-side enforcement of the family whitelist trust boundary.
+ * A token is only trusted if it maps to an existing whitelist record:
+ *  1. Preferred: the doc was linked to this account (authUid == uid), the
+ *     canonical link written by /api/auth/link-account.
+ *  2. Fallback: the token's email matches a whitelisted email
+ *     (email/email2/email3) AND the token says that email is verified. This
+ *     covers freshly-authenticated users whose account-link call hasn't
+ *     completed yet. The verified check is essential: anyone can create an
+ *     email/password account for any address, and its token carries that
+ *     address with email_verified: false.
+ *
+ * Returns null when no whitelist record matches, which callers treat as 403.
+ */
+async function findWhitelistUser(
+  uid: string,
+  email?: string,
+  emailVerified?: boolean
+): Promise<WhitelistUser | null> {
+  if (!adminDb) {
+    console.error('Whitelist check failed: Firestore Admin not available');
+    return null;
+  }
+
+  const own = await findOwnRecord(
+    { uid, email, emailVerified: emailVerified === true },
+    firestoreWhitelistLookup(adminDb)
+  );
+  // A record linked to another account is that account's: link-account has
+  // refused this one, and a matching address does not let it in either.
+  if (own.kind !== 'member' || linkedToAnother(own.record, uid)) return null;
+  return { ...own.record.data, id: own.record.id } as WhitelistUser;
 }
 
 /**
  * Verify Firebase ID token from Authorization header
  * Usage: const auth = await verifyAuth(request)
  *
- * @param checkAdminStatus - If true, fetches user doc to check admin role (costs 1 read).
- *                           If false, skips admin check to save reads. Default: false.
+ * Always enforces whitelist membership server-side and derives admin status from
+ * the matched whitelist doc. The legacy `_checkAdminStatus` flag is retained for
+ * call-site compatibility but is no longer needed (admin role is always resolved).
  */
-export async function verifyAuth(request: NextRequest, checkAdminStatus: boolean = false): Promise<AuthResult> {
+export async function verifyAuth(request: NextRequest, _checkAdminStatus: boolean = false): Promise<AuthResult> {
   try {
     if (getApps().length === 0) {
       console.error('Firebase Admin not initialized');
@@ -49,32 +98,48 @@ export async function verifyAuth(request: NextRequest, checkAdminStatus: boolean
     const auth = getAuth();
     const decodedToken = await auth.verifyIdToken(idToken);
 
-    // CRITICAL: bind the caller to the Host-derived tenant. All tenants share
-    // one Firebase project, so verifyIdToken accepts a token minted for ANY
-    // tenant. Without this check a valid user of family A could read family B's
-    // data simply by hitting B's subdomain. assertTenantMembership returns the
-    // caller's role within this tenant, or null if they are not a member.
-    const tenantRole = await assertTenantMembership(
+    // SESSION LIMITS (lib/auth/session.ts). A valid token only proves the
+    // account exists: Firebase refreshes it for ever. The absolute limit is
+    // checked here from the token alone, before any lookup.
+    if (!checkAbsolute(decodedToken, Date.now()).ok) {
+      return { authenticated: false, error: SESSION_EXPIRED_ERROR };
+    }
+
+    // SECURITY: A valid Firebase ID token only proves the caller registered with
+    // this Firebase project (sign-up is open + the web API key is public). It does
+    // NOT prove they are a whitelisted family member. The whitelist is the real
+    // access-control list, so we MUST enforce it server-side here — never rely on
+    // the client-side checkEmailWhitelist() in AuthContext. Without this gate, any
+    // self-minted token reads the full family PII directory.
+    const whitelistUser = await findWhitelistUser(
       decodedToken.uid,
-      (decodedToken as { tenantRoles?: Record<string, string> }).tenantRoles,
-      { email: decodedToken.email, emailVerified: decodedToken.email_verified }
+      decodedToken.email,
+      decodedToken.email_verified
     );
-    if (tenantRole === null) {
+
+    if (!whitelistUser) {
+      return { authenticated: false, error: 'Account is not authorized' };
+    }
+
+    // The idle limit and sign-out, which need the session store. Only for
+    // members: an account that is not on the list never gets a record.
+    const session = await checkTokenSession(decodedToken);
+    if (!session.ok) {
       return {
         authenticated: false,
-        forbidden: true,
-        error: 'You are not authorized to access this directory',
+        error: session.reason === 'unavailable' ? SESSION_CHECK_UNAVAILABLE_ERROR : SESSION_EXPIRED_ERROR,
       };
     }
 
-    // Role resolved during the membership check above — no extra read needed.
-    const isAdmin = checkAdminStatus ? tenantRole === 'admin' : false;
+    const isAdmin = whitelistUser.role === 'admin';
 
     return {
       authenticated: true,
       userId: decodedToken.uid,
       email: decodedToken.email,
       isAdmin,
+      whitelistId: whitelistUser.id,
+      authTime: decodedToken.auth_time,
     };
   } catch (error) {
     console.error('Token verification failed:', error);
@@ -116,7 +181,20 @@ export async function verifyAdminAuth(request: NextRequest): Promise<AuthResult>
  * Create unauthorized response (401)
  */
 export function unauthorizedResponse(error: string = 'Unauthorized'): NextResponse {
-  return NextResponse.json({ success: false, error }, { status: 401 });
+  // The check could not run: a 503 with its own code, so the browser keeps the
+  // person signed in and they can retry.
+  if (error === SESSION_CHECK_UNAVAILABLE_ERROR) {
+    return NextResponse.json(
+      { success: false, error, code: SESSION_CHECK_UNAVAILABLE_CODE },
+      { status: 503 }
+    );
+  }
+  // A session the server has ended carries a code, so the browser can tell
+  // "sign in again" from "not a member" (lib/api-client.ts).
+  const body = error === SESSION_EXPIRED_ERROR
+    ? { success: false, error, code: SESSION_EXPIRED_CODE }
+    : { success: false, error };
+  return NextResponse.json(body, { status: 401 });
 }
 
 /**
@@ -134,7 +212,7 @@ export async function requireAuth(request: NextRequest): Promise<NextResponse | 
   const auth = await verifyAuth(request);
 
   if (!auth.authenticated) {
-    return auth.forbidden ? forbiddenResponse(auth.error) : unauthorizedResponse(auth.error);
+    return unauthorizedResponse(auth.error);
   }
 
   return null;
@@ -148,10 +226,7 @@ export async function requireAdmin(request: NextRequest): Promise<{ response: Ne
   const auth = await verifyAdminAuth(request);
 
   if (!auth.authenticated) {
-    return {
-      response: auth.forbidden ? forbiddenResponse(auth.error) : unauthorizedResponse(auth.error),
-      auth,
-    };
+    return { response: unauthorizedResponse(auth.error), auth };
   }
 
   if (!auth.isAdmin) {

@@ -1,10 +1,52 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { authFetch } from '@/lib/api-client';
 import Autocomplete from '@/components/ui/Autocomplete';
 import MemberCombobox from '@/components/ui/MemberCombobox';
-import type { FamilyMember } from '@/types';
+import { getHebrewDeathDate, formatHebrewDate, getNextYahrzeit } from '@/lib/yahrzeit';
+import { isEnabled } from '@/family.config';
+import type { BurialInfo, FamilyMember } from '@/types';
+import { BURIAL_FIELDS, effectiveBurial, formatBurialTown } from '@/lib/geo/burial';
+
+type BurialForm = Record<keyof BurialInfo, string>;
+
+function burialForm(member: FamilyMember | null): BurialForm {
+  // Pre-filled from the structured field, or parsed from the legacy free text
+  const b = member ? effectiveBurial(member) : null;
+  return Object.fromEntries(BURIAL_FIELDS.map((f) => [f, b?.[f] ?? ''])) as BurialForm;
+}
+
+/**
+ * A maiden name to suggest from the parents: the first linked parent whose
+ * last name differs from the member's, else the last word of the first
+ * name-only parent. Only for married people (a spouse is set). null when
+ * nothing can be derived.
+ */
+function deriveMaidenName(
+  form: { lastName: string; spouseId: string; spouseName: string; parentIds: string[]; parentNames: string[] },
+  allMembers: FamilyMember[],
+): string | null {
+  if (!form.spouseId && !form.spouseName) return null;
+  const currentLastName = form.lastName;
+  if (!currentLastName) return null;
+
+  // Try to derive from linked parents first
+  for (const parentId of form.parentIds) {
+    const parent = allMembers.find(m => m.id === parentId);
+    if (parent && parent.lastName && parent.lastName !== currentLastName) return parent.lastName;
+  }
+
+  // Try to derive from name-only parents
+  if (form.parentNames.length > 0) {
+    const parts = form.parentNames[0].trim().split(/\s+/);
+    if (parts.length >= 2) {
+      const parentLastName = parts[parts.length - 1];
+      if (parentLastName && parentLastName !== currentLastName) return parentLastName;
+    }
+  }
+  return null;
+}
 
 interface EditMemberModalProps {
   member: FamilyMember | null; // null = adding new member
@@ -30,7 +72,11 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
     gender: (member?.gender || 'male') as 'male' | 'female',
     birthDate: member?.birthDate || '',
     deathDate: member?.deathDate || '',
+    deathAfterSunset: member?.deathAfterSunset || false,
     birthPlace: member?.birthPlace || '',
+    deathPlace: member?.deathPlace || '',
+    burial: burialForm(member),
+    hideFromMap: member?.hideFromMap || false,
     marriageDate: member?.marriageDate || '',
     photoUrl: member?.photoUrl || '',
     biography: member?.biography || '',
@@ -54,57 +100,22 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
     },
   });
 
-  // Update deceased state when deathDate changes externally
-  useEffect(() => {
-    if (member?.deathDate) {
-      setIsDeceased(true);
-    }
-  }, [member]);
+  // Update deceased state when a different member record arrives while the
+  // form is open. Adjusted during render rather than in an effect
+  // (https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes).
+  const [shownMember, setShownMember] = useState(member);
+  if (member !== shownMember) {
+    setShownMember(member);
+    if (member?.deathDate) setIsDeceased(true);
+  }
 
-  // Auto-derive maiden name from parents if not already set and user hasn't touched it
-  // Only applies to MARRIED people (have a spouse set)
-  useEffect(() => {
-    // Don't derive if user has manually edited the field
-    if (maidenNameTouched) return;
-    // Don't derive if there's already a value
-    if (formData.maidenName) return;
-    // Only derive for married people (have a spouse)
-    if (!formData.spouseId && !formData.spouseName) return;
-
-    const currentLastName = formData.lastName;
-    if (!currentLastName) return;
-
-    // Try to derive from linked parents first
-    if (formData.parentIds.length > 0) {
-      for (const parentId of formData.parentIds) {
-        const parent = allMembers.find(m => m.id === parentId);
-        if (parent && parent.lastName && parent.lastName !== currentLastName) {
-          setFormData(prev => ({ ...prev, maidenName: parent.lastName }));
-          return;
-        }
-      }
-    }
-
-    // Try to derive from name-only parents
-    if (formData.parentNames.length > 0) {
-      const parentName = formData.parentNames[0];
-      const parts = parentName.trim().split(/\s+/);
-      if (parts.length >= 2) {
-        const parentLastName = parts[parts.length - 1];
-        if (parentLastName && parentLastName !== currentLastName) {
-          setFormData(prev => ({ ...prev, maidenName: parentLastName }));
-          return;
-        }
-      }
-    }
-  }, [formData.parentIds, formData.parentNames, formData.lastName, formData.maidenName, formData.spouseId, formData.spouseName, maidenNameTouched, allMembers]);
-
-  // Clear deathDate when unchecking deceased
-  useEffect(() => {
-    if (!isDeceased && formData.deathDate) {
-      setFormData(prev => ({ ...prev, deathDate: '' }));
-    }
-  }, [isDeceased]);
+  // Auto-derive maiden name from parents if not already set and user hasn't
+  // touched it. Only applies to MARRIED people (have a spouse set). Once set,
+  // the field is no longer empty, so this runs at most once per derivation.
+  if (!maidenNameTouched && !formData.maidenName) {
+    const derived = deriveMaidenName(formData, allMembers);
+    if (derived) setFormData(prev => ({ ...prev, maidenName: derived }));
+  }
 
   // Extract unique birthplaces for autocomplete
   const uniqueBirthplaces = useMemo(() => {
@@ -114,6 +125,39 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
       .map(place => place.trim());
     return [...new Set(places)].sort();
   }, [allMembers]);
+
+  // Places already used anywhere (birth, death, burial) for the death/burial autocompletes
+  const uniquePlaces = useMemo(() => {
+    const places = allMembers
+      .flatMap(m => [m.birthPlace, m.deathPlace, formatBurialTown(effectiveBurial(m))])
+      .filter((place): place is string => !!place && place.trim() !== '')
+      .map(place => place.trim());
+    return [...new Set(places)].sort();
+  }, [allMembers]);
+
+  // Cemeteries already recorded, with the town each is in (for the autocomplete)
+  const knownCemeteries = useMemo(() => {
+    const byName = new Map<string, BurialInfo>();
+    for (const m of allMembers) {
+      const b = effectiveBurial(m);
+      if (b?.cemetery && !byName.has(b.cemetery)) byName.set(b.cemetery, b);
+    }
+    return byName;
+  }, [allMembers]);
+
+  function setBurial(field: keyof BurialInfo, value: string) {
+    setFormData(prev => {
+      const next = { ...prev.burial, [field]: value };
+      // Picking a known cemetery fills in its town when that is still empty
+      const known = field === 'cemetery' ? knownCemeteries.get(value) : undefined;
+      if (known && !next.city && !next.region && !next.country) {
+        next.city = known.city ?? '';
+        next.region = known.region ?? '';
+        next.country = known.country ?? '';
+      }
+      return { ...prev, burial: next };
+    });
+  }
 
   function getMemberName(id: string): string {
     const m = allMembers.find(m => m.id === id);
@@ -182,6 +226,9 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
       const submitData = {
         ...formData,
         deathDate: isDeceased ? formData.deathDate : '',
+        deathAfterSunset: isDeceased ? formData.deathAfterSunset : false,
+        deathPlace: isDeceased ? formData.deathPlace : '',
+        burial: isDeceased ? formData.burial : null,
       };
 
       if (member) {
@@ -215,8 +262,8 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
 
       onSave();
       onClose();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -241,8 +288,8 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
 
       onSave();
       onClose();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -361,7 +408,11 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
                       <input
                         type="checkbox"
                         checked={isDeceased}
-                        onChange={(e) => setIsDeceased(e.target.checked)}
+                        onChange={(e) => {
+                          setIsDeceased(e.target.checked);
+                          // Clear deathDate when unchecking deceased
+                          if (!e.target.checked) setFormData(prev => (prev.deathDate ? { ...prev, deathDate: '' } : prev));
+                        }}
                         className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
                       />
                       <span className="text-sm font-ui font-semibold">Deceased</span>
@@ -378,6 +429,55 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
                   )}
                 </div>
               </div>
+              {isEnabled('jewishCalendar') && isDeceased && formData.deathDate && (
+                <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                  <label className="block text-sm font-ui font-semibold">Time of Passing</label>
+                  <p className="text-xs text-text/60">
+                    The Hebrew day begins at sunset. If the passing was after sunset, the
+                    yahrzeit is observed on the next Hebrew date.
+                  </p>
+                  <div className="flex gap-4">
+                    <label className="flex items-center gap-2 cursor-pointer text-sm">
+                      <input
+                        type="radio"
+                        name="deathAfterSunset"
+                        checked={!formData.deathAfterSunset}
+                        onChange={() => setFormData({ ...formData, deathAfterSunset: false })}
+                      />
+                      Before sunset
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-sm">
+                      <input
+                        type="radio"
+                        name="deathAfterSunset"
+                        checked={formData.deathAfterSunset}
+                        onChange={() => setFormData({ ...formData, deathAfterSunset: true })}
+                      />
+                      After sunset
+                    </label>
+                  </div>
+                  {(() => {
+                    try {
+                      const hd = getHebrewDeathDate(formData.deathDate, formData.deathAfterSunset);
+                      const next = getNextYahrzeit({
+                        ...(member || {}),
+                        deathDate: formData.deathDate,
+                        deathAfterSunset: formData.deathAfterSunset,
+                      } as FamilyMember);
+                      return (
+                        <p className="text-xs text-text/70">
+                          🕯️ Hebrew date of passing: <strong>{formatHebrewDate(hd)} {hd.getFullYear()}</strong>
+                          {next && (
+                            <> • Next yahrzeit: <strong>{next.hebrewDate}</strong> ({new Date(next.date + 'T00:00:00').toLocaleDateString()})</>
+                          )}
+                        </p>
+                      );
+                    } catch {
+                      return null;
+                    }
+                  })()}
+                </div>
+              )}
             </div>
 
             {/* Additional Info */}
@@ -392,6 +492,98 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
                   placeholder="e.g., Brooklyn, NY, USA"
                   helpText="Format: City, State/Region, Country"
                 />
+
+                {isDeceased && (
+                  <Autocomplete
+                    label="Place of Passing"
+                    value={formData.deathPlace}
+                    onChange={(value) => setFormData({ ...formData, deathPlace: value })}
+                    suggestions={uniquePlaces}
+                    placeholder="e.g., Boca Raton, FL, USA"
+                    helpText="City, State/Region, Country"
+                  />
+                )}
+
+                {isDeceased && (
+                  <fieldset className="border rounded-lg p-3 space-y-3">
+                    <legend className="px-1 font-ui font-semibold text-sm">Burial{isEnabled('jewishCalendar') ? ' (for yahrzeit visits)' : ''}</legend>
+                    <Autocomplete
+                      label="Cemetery"
+                      value={formData.burial.cemetery}
+                      onChange={(value) => setBurial('cemetery', value)}
+                      suggestions={[...knownCemeteries.keys()].sort()}
+                      placeholder="e.g., Oak Hill Cemetery"
+                    />
+                    <div className="grid grid-cols-3 gap-3">
+                      {([
+                        ['city', 'City', 'Queens'],
+                        ['region', 'State / Region', 'NY'],
+                        ['country', 'Country', 'USA'],
+                      ] as const).map(([field, label, placeholder]) => (
+                        <div key={field}>
+                          <label className="block text-sm font-ui font-semibold mb-1">{label}</label>
+                          <input
+                            type="text"
+                            value={formData.burial[field]}
+                            onChange={(e) => setBurial(field, e.target.value)}
+                            placeholder={placeholder}
+                            className="input"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-3">
+                      {([
+                        ['section', 'Section / Block'],
+                        ['row', 'Row'],
+                        ['plot', 'Plot / Grave #'],
+                      ] as const).map(([field, label]) => (
+                        <div key={field}>
+                          <label className="block text-sm font-ui font-semibold mb-1">{label}</label>
+                          <input
+                            type="text"
+                            value={formData.burial[field]}
+                            onChange={(e) => setBurial(field, e.target.value)}
+                            className="input"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div>
+                      <label className="block text-sm font-ui font-semibold mb-1">{isEnabled('jewishCalendar') ? 'Hebrew name on the stone' : 'Name on the stone'}</label>
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={formData.burial.hebrewName}
+                        onChange={(e) => setBurial('hebrewName', e.target.value)}
+                        placeholder={isEnabled('jewishCalendar') ? 'e.g., אברהם בן יצחק' : 'As written on the stone'}
+                        className="input"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-ui font-semibold mb-1">Notes / directions</label>
+                      <textarea
+                        value={formData.burial.notes}
+                        onChange={(e) => setBurial('notes', e.target.value)}
+                        rows={2}
+                        placeholder="e.g., Enter by the north gate; society plot of the Lodzer Verein"
+                        className="input"
+                      />
+                    </div>
+                    {isEnabled('map') && <p className="text-xs text-text/50">The map shows the cemetery&apos;s city only, never the plot.</p>}
+                  </fieldset>
+                )}
+
+                <label className="flex items-center gap-2 cursor-pointer text-sm">
+                  <input
+                    type="checkbox"
+                    checked={formData.hideFromMap}
+                    onChange={(e) => setFormData({ ...formData, hideFromMap: e.target.checked })}
+                    className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <span className="font-ui font-semibold">{isEnabled('map') ? 'Hide from the family map' : 'Hide the street address from other members'}</span>
+                  <span className="text-xs text-text/50">{isEnabled('map') ? '(also hides the street address and zip code from other members; the city still shows)' : '(and the zip code; the city still shows)'}</span>
+                </label>
 
                 <div>
                   <label className="block text-sm font-ui font-semibold mb-2">Photo URL</label>

@@ -200,7 +200,7 @@ export default function ThemeSettings() {
               className="input max-w-md"
               placeholder={familyConfig.siteName}
             />
-            <p className="text-xs text-text/60 mt-1">Displayed in the header and browser title</p>
+            <p className="text-xs text-text/60 mt-1">Printed on the directory. The header shows the name set when the site was deployed.</p>
           </div>
 
           {/* Family Tree Root Setting */}
@@ -393,54 +393,6 @@ export default function ThemeSettings() {
             </div>
           </div>
 
-          {/* Fonts Section */}
-          <div className="border-t pt-6">
-            <h3 className="font-display text-lg mb-4">Typography</h3>
-            <div className="grid grid-cols-2 gap-4 max-w-xl">
-              <div>
-                <label className="block text-sm font-ui font-semibold mb-2">Display Font</label>
-                <select
-                  value={theme.fonts?.display || ''}
-                  onChange={(e) =>
-                    setTheme({
-                      ...theme,
-                      fonts: { ...theme.fonts!, display: e.target.value },
-                    })
-                  }
-                  className="input"
-                >
-                  <option value="Cormorant Garamond">Cormorant Garamond (Default)</option>
-                  <option value="Playfair Display">Playfair Display</option>
-                  <option value="Lora">Lora</option>
-                  <option value="Merriweather">Merriweather</option>
-                  <option value="Georgia">Georgia</option>
-                </select>
-                <p className="text-xs text-text/60 mt-1">Headers and titles</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-ui font-semibold mb-2">Body Font</label>
-                <select
-                  value={theme.fonts?.body || ''}
-                  onChange={(e) =>
-                    setTheme({
-                      ...theme,
-                      fonts: { ...theme.fonts!, body: e.target.value },
-                    })
-                  }
-                  className="input"
-                >
-                  <option value="Raleway">Raleway (Default)</option>
-                  <option value="Open Sans">Open Sans</option>
-                  <option value="Lato">Lato</option>
-                  <option value="Roboto">Roboto</option>
-                  <option value="Inter">Inter</option>
-                </select>
-                <p className="text-xs text-text/60 mt-1">Body text and UI</p>
-              </div>
-            </div>
-          </div>
-
           {/* Preview Section */}
           <div className="border-t pt-6">
             <h3 className="font-display text-lg mb-4">Preview</h3>
@@ -464,7 +416,7 @@ export default function ThemeSettings() {
                   fontFamily: theme.fonts?.body || 'sans-serif',
                 }}
               >
-                This is a preview of how your theme will look. The colors and fonts you select above will be applied throughout the directory.
+                This is a preview of how your theme will look. The colors you select above will be applied throughout the directory, for everyone.
               </p>
               <div className="flex gap-3">
                 <button

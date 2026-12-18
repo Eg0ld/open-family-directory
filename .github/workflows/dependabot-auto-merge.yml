@@ -1,69 +1,179 @@
 name: Dependabot Auto-Merge
 
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+# Auto-merges Dependabot PRs using GitHub-native auto-merge.
+# Scope:
+#   * patch + minor — merged automatically AFTER a security audit passes
+#   * major         — held for manual review (a note is posted on the PR)
+#   * 0.x minor     — held too: under semver a 0.y bump is a breaking change,
+#                     but Dependabot labels it semver-minor (0.0.x: any bump)
+#   * anything else (audit failed, metadata missing, unknown update type) —
+#     not merged, and any auto-merge left over from an earlier push of the
+#     same PR is switched off
+#
+# Native auto-merge is enabled on this repo (allow_auto_merge=true) and `main`
+# requires the configured branch-protection checks, so `--auto` queues the
+# merge and GitHub completes it only after those checks go green.
+#
+# Runs on pull_request_target so GITHUB_TOKEN is writable even for Dependabot
+# PRs (a plain pull_request run from Dependabot gets a read-only token), and so
+# dependabot/fetch-metadata has the PR event context it needs.
+#
+# SECURITY: third-party actions are pinned to a full commit SHA (a mutable tag
+# like @v2 could be repointed to malicious code that would run in this
+# write-privileged pull_request_target job). A compromised/confused dependency
+# bump is gated behind `npm audit` before it can auto-merge to main and ship to
+# production. The audit job never runs the PR's install/build scripts.
 
+on: pull_request_target
+
+# Least privilege at the workflow level; jobs opt into what they need.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  typecheck:
-    if: github.actor == 'dependabot[bot]'
+  # Block-on-failure security gate. Reads the PR's proposed lockfile and checks
+  # it against the advisory DB WITHOUT executing any package code (no install
+  # scripts, no build), so auditing untrusted PR code is safe.
+  security-audit:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Checkout PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm audit --audit-level=high
-      - run: npx tsc --noEmit
-      - run: npm run lint --if-present
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Keep in step with package.json engines.node (24.x).
+          node-version: '24'
+
+      - name: Audit dependencies (high+ severity blocks merge)
+        run: npm audit --audit-level=high --omit=dev
 
   auto-merge:
-    needs: typecheck
+    needs: security-audit
+    # !cancelled() instead of the implicit success(): this job must also run
+    # when security-audit FAILS, so the hold step below can switch off an
+    # auto-merge that an earlier push of the same PR enabled.
+    if: ${{ !cancelled() && github.event.pull_request.user.login == 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      # Pinned to a commit: this action's output decides what merges without
-      # review, so a moved tag must not be able to change it.
-      - name: Dependabot metadata
-        id: metadata
+      # Verifies the PR author and that the FIRST commit is Dependabot's and
+      # signature-verified; later commits on the branch are not inspected.
+      - name: Fetch Dependabot metadata
+        id: meta
+        if: needs.security-audit.result == 'success'
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Patch and minor only. A major waits for a person, security update or
-      # not. update-type is the highest bump in the PR, so a group with one
-      # major in it reports major; it skips a dependency whose bump is unknown
-      # (''), so the contains() check holds any PR with an unknown one.
-      - name: Auto-merge patch and minor updates
-        id: merge
-        if: >
-          (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor') &&
-          !contains(fromJSON(steps.metadata.outputs.updated-dependencies-json).*.updateType, '')
-        run: gh pr merge --auto --squash "$PR_URL"
+      # Allow-list: decision=merge is written ONLY for patch/minor updates that
+      # pass every check below. Anything else writes decision=hold, and if this
+      # step fails it writes nothing; either way the PR is held.
+      #  * update-type is the HIGHEST semver change in the PR: for a grouped PR
+      #    fetch-metadata takes the max across every dependency, so a group
+      #    with even one major reports semver-major. Unknown -> '' -> held.
+      #  * Each dependency's own update-type must also be patch/minor.
+      #  * 0.x: semver treats 0.y -> 0.(y+1) as breaking, but Dependabot calls
+      #    it semver-minor. The pre-update version comes from the BASE branch
+      #    lockfile (trusted; the PR's own lockfile is not read), because
+      #    fetch-metadata gives no previous version for grouped PRs.
+      - name: Decide whether the update may auto-merge
+        id: gate
+        if: steps.meta.outcome == 'success'
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Auto-merge stays armed across later pushes. If Dependabot rewrites the
-      # PR (a group that now carries a major, say), the step above is skipped,
-      # so switch off any auto-merge an earlier run armed.
-      # !cancelled() makes this run when fetch-metadata failed too.
-      - name: Disarm auto-merge for anything not eligible
-        if: ${{ !cancelled() && steps.merge.outcome != 'success' }}
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
         run: |
-          armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
-          if [ "$armed" = "true" ]; then
+          set -euo pipefail
+          decision=hold
+          reason=
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch|version-update:semver-minor)
+              lock="$RUNNER_TEMP/base-package-lock.json"
+              gh api -H 'Accept: application/vnd.github.raw+json' \
+                "repos/$REPO/contents/package-lock.json?ref=$BASE_SHA" > "$lock"
+              held=$(jq -rn --slurpfile lock "$lock" --argjson deps "$DEPS_JSON" '
+                ($lock[0].packages // {}) as $pkgs
+                | [ $deps[]
+                    | .dependencyName as $name
+                    | .updateType as $type
+                    | [ $pkgs | to_entries[]
+                        | select(.key == "node_modules/" + $name
+                                 or (.key | endswith("/node_modules/" + $name)))
+                        | .value.version // empty ] as $cur
+                    | if ($type != "version-update:semver-patch"
+                          and $type != "version-update:semver-minor")
+                        then "\($name) (unknown update type)"
+                      elif ($cur | length) == 0
+                        then "\($name) (not in base lockfile)"
+                      elif any($cur[]; startswith("0.0."))
+                        then "\($name) (0.0.x)"
+                      elif $type == "version-update:semver-minor"
+                           and any($cur[]; startswith("0."))
+                        then "\($name) (0.x minor bump)"
+                      else empty end ]
+                | unique | join(", ")')
+              if [ -z "$held" ]; then
+                decision=merge
+              else
+                reason="possibly breaking update: $held"
+              fi
+              ;;
+            version-update:semver-major)
+              reason="major version bump"
+              ;;
+          esac
+          # One line only, and decision written last, so nothing in reason can
+          # smuggle in a second "decision=" line.
+          reason=$(printf '%s' "$reason" | tr -d '\r\n')
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "update-type='$UPDATE_TYPE' decision=$decision ${reason:+reason=$reason}"
+
+      - name: Enable auto-merge for patch & minor updates
+        if: steps.gate.outputs.decision == 'merge'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash --delete-branch "$PR_URL"
+
+      # Runs on every path that is not an explicit merge, including a failed
+      # audit / metadata / gate step. Auto-merge persists across pushes, so a
+      # PR that qualified on an earlier push is switched off here. (This also
+      # clears auto-merge a human enabled on a held PR, but only when the PR
+      # gets new commits or is reopened, which calls for a fresh review anyway.)
+      - name: Hold for manual review
+        if: ${{ !cancelled() && steps.gate.outputs.decision != 'merge' }}
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REASON: ${{ steps.gate.outputs.reason }}
+        run: |
+          set -euo pipefail
+          enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$enabled" = "true" ]; then
             gh pr merge --disable-auto "$PR_URL"
+            echo "Auto-merge was enabled on this PR; disabled it."
+          fi
+          if [ -n "$REASON" ]; then
+            body="Held back from auto-merge: $REASON — manual review required"
+            existing=$(gh pr view "$PR_URL" --json comments \
+              | jq --arg body "$body" '[.comments[] | select(.body == $body)] | length')
+            if [ "$existing" = "0" ]; then
+              gh pr comment "$PR_URL" --body "$body"
+            fi
           fi

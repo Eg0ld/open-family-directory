@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin, requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
+import { auditAction } from '@/lib/audit-log';
 import type { User, FamilyMember } from '@/types';
+import { refreshMembersGeo } from '@/lib/geo/server';
 
 export const runtime = 'nodejs';
 
@@ -50,16 +52,15 @@ export async function GET(request: NextRequest) {
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     // Get all users
-    const usersSnapshot = await db.collection('users').get();
+    const usersSnapshot = await adminDb.collection('users').get();
     const users: User[] = usersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
     })) as User[];
 
     // Get all family members
-    const membersSnapshot = await db.collection('familyMembers').get();
+    const membersSnapshot = await adminDb.collection('familyMembers').get();
     const members: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
@@ -204,11 +205,10 @@ export async function POST(request: NextRequest) {
   if (rateLimitResponse) return rateLimitResponse;
 
   // Require admin authentication AND CSRF
-  const { response } = await requireAdminWithCsrf(request);
+  const { response, auth } = await requireAdminWithCsrf(request);
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const body = await request.json();
     const { userId, familyMemberId, autoLinkHighConfidence } = body;
 
@@ -217,19 +217,19 @@ export async function POST(request: NextRequest) {
     // Auto-link all high confidence matches
     if (autoLinkHighConfidence) {
       // Get all users and members
-      const usersSnapshot = await db.collection('users').get();
+      const usersSnapshot = await adminDb.collection('users').get();
       const users: User[] = usersSnapshot.docs.map((doc: any) => ({
         id: doc.id,
         ...doc.data(),
       })) as User[];
 
-      const membersSnapshot = await db.collection('familyMembers').get();
+      const membersSnapshot = await adminDb.collection('familyMembers').get();
       const members: FamilyMember[] = membersSnapshot.docs.map((doc: any) => ({
         id: doc.id,
         ...doc.data(),
       })) as FamilyMember[];
 
-      const batch = db.batch();
+      const batch = adminDb.batch();
       const linked: { userId: string; userName: string; memberId: string; memberName: string }[] = [];
 
       for (const user of users) {
@@ -248,7 +248,7 @@ export async function POST(request: NextRequest) {
               user.birthday && member.birthDate &&
               user.birthday === member.birthDate) {
 
-            const userRef = db.collection('users').doc(user.id);
+            const userRef = adminDb.collection('users').doc(user.id);
             batch.update(userRef, {
               familyMemberId: member.id,
               updatedAt: now,
@@ -266,6 +266,14 @@ export async function POST(request: NextRequest) {
       }
 
       await batch.commit();
+
+      // Newly linked profiles can supply a home pin (city level)
+      await refreshMembersGeo(linked.map((l) => l.memberId));
+
+      await auditAction(request, { userId: auth.userId, email: auth.email }, 'user.update', {
+        targetType: 'user',
+        details: { route: 'match-users', autoLinked: linked.length },
+      });
 
       return Response.json({
         success: true,
@@ -290,7 +298,15 @@ export async function POST(request: NextRequest) {
       updateData.familyMemberId = null;
     }
 
-    await db.collection('users').doc(userId).update(updateData);
+    const before = await adminDb.collection('users').doc(userId).get();
+    await adminDb.collection('users').doc(userId).update(updateData);
+    await refreshMembersGeo([before.data()?.familyMemberId, familyMemberId]);
+
+    await auditAction(request, { userId: auth.userId, email: auth.email }, 'user.update', {
+      targetId: userId,
+      targetType: 'user',
+      details: { route: 'match-users', fields: ['familyMemberId'], linkedMemberId: familyMemberId || null },
+    });
 
     return Response.json({
       success: true,

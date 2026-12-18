@@ -35,6 +35,18 @@ const ACTION_LABELS: Record<string, string> = {
   'data.import': 'Data Import',
   'biography.generate': 'Biographies Generated',
   'relationship.fix': 'Relationships Fixed',
+  'user.role_change': 'Role Changed',
+  'user.sessions_revoked': 'Sessions Revoked',
+  'user.unlink_account': 'Sign-in Unlinked',
+  'user.relink_account': 'Sign-in Relinked',
+  'member.merge': 'Members Merged',
+  'data.pdf': 'PDF Downloaded',
+  'data.repair': 'Data Repaired',
+  'email.send': 'Monthly Email Sent',
+  'email.test': 'Test Email Sent',
+  'email.template_update': 'Email Template Updated',
+  'email.logs_clear': 'Email Logs Cleared',
+  'email.mailer_switch': 'Monthly Email Switched',
 };
 
 const ACTION_COLORS: Record<string, string> = {

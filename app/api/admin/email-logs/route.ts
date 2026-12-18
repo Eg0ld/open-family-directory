@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb } from '@/lib/tenant';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin, requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
+import { auditAction } from '@/lib/audit-log';
+import { featureOff } from '@/lib/feature-gate';
 
 export const runtime = 'nodejs';
 
@@ -23,6 +25,9 @@ export interface EmailLog {
 
 // GET - Get email logs with pagination
 export async function GET(request: NextRequest) {
+  const off = featureOff('email');
+  if (off) return off;
+
   // Apply rate limiting
   const { response: rateLimitResponse } = await applyRateLimit(request, 'standard');
   if (rateLimitResponse) return rateLimitResponse;
@@ -31,17 +36,16 @@ export async function GET(request: NextRequest) {
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const { searchParams } = new URL(request.url);
     const limit = parseInt(searchParams.get('limit') || '50');
     const type = searchParams.get('type'); // Filter by type
 
-    let query = db.collection('emailLogs')
+    let query = adminDb.collection('emailLogs')
       .orderBy('sentAt', 'desc')
       .limit(limit);
 
     if (type) {
-      query = db.collection('emailLogs')
+      query = adminDb.collection('emailLogs')
         .where('type', '==', type)
         .orderBy('sentAt', 'desc')
         .limit(limit);
@@ -54,7 +58,7 @@ export async function GET(request: NextRequest) {
     })) as EmailLog[];
 
     // Get summary stats
-    const allLogsSnapshot = await db.collection('emailLogs').get();
+    const allLogsSnapshot = await adminDb.collection('emailLogs').get();
     const allLogs: EmailLog[] = allLogsSnapshot.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
@@ -83,40 +87,52 @@ export async function GET(request: NextRequest) {
 
 // DELETE - Clear email logs (all or by type)
 export async function DELETE(request: NextRequest) {
+  const off = featureOff('email');
+  if (off) return off;
+
   // Apply rate limiting
   const { response: rateLimitResponse } = await applyRateLimit(request, 'admin');
   if (rateLimitResponse) return rateLimitResponse;
 
   // Require admin authentication AND CSRF
-  const { response } = await requireAdminWithCsrf(request);
+  const { response, auth } = await requireAdminWithCsrf(request);
   if (response) return response;
 
   try {
-    const db = await getRequestDb();
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type'); // Optional: clear only specific type
     const logId = searchParams.get('id'); // Optional: delete single log
 
     // Delete single log
     if (logId) {
-      await db.collection('emailLogs').doc(logId).delete();
+      await adminDb.collection('emailLogs').doc(logId).delete();
+      await auditAction(request, { userId: auth.userId, email: auth.email }, 'email.logs_clear', {
+        targetId: logId,
+        targetType: 'emailLog',
+        details: { deleted: 1 },
+      });
       return Response.json({ success: true, deleted: 1 });
     }
 
     // Get logs to delete
-    let query = db.collection('emailLogs');
+    let query = adminDb.collection('emailLogs');
     if (type) {
       query = query.where('type', '==', type) as any;
     }
 
     const snapshot = await query.get();
-    const batch = db.batch();
+    const batch = adminDb.batch();
 
     snapshot.docs.forEach((doc: any) => {
       batch.delete(doc.ref);
     });
 
     await batch.commit();
+
+    await auditAction(request, { userId: auth.userId, email: auth.email }, 'email.logs_clear', {
+      targetType: 'emailLog',
+      details: { deleted: snapshot.size, type: type || 'all' },
+    });
 
     return Response.json({
       success: true,
@@ -138,7 +154,6 @@ export async function logEmailSend(data: Omit<EmailLog, 'id' | 'sentAt'>) {
     sentAt: new Date().toISOString(),
   };
 
-  const db = await getRequestDb();
-  await db.collection('emailLogs').add(log);
+  await adminDb.collection('emailLogs').add(log);
   return log;
 }

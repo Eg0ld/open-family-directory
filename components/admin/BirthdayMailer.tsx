@@ -1,23 +1,25 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useFamily } from '@/components/family/FamilyContext';
 import { getBirthdaysInMonth } from '@/lib/firebase/family';
 import { authFetch } from '@/lib/api-client';
+import { nextMonthlyEmail, sendDayWords } from '@/lib/email/schedule';
+import type { DeliveryCheck } from '@/lib/email/deliveryCheck';
+import { confirmQuestion, people } from '@/lib/email/sendConfirm';
 import type { EmailProgress } from '@/types';
-import { familyConfig } from '@/family.config';
-import type { CronSettings } from '@/app/api/admin/cron-settings/route';
-
-function ordinal(n: number): string {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return s[(v - 20) % 10] ?? s[v] ?? s[0];
-}
+import { defaultEmailFooter, defaultEmailSubject, memorialDefaults } from '@/family.config';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
+
+interface SendConfirmation {
+  month: number;
+  count: number;
+  withoutEmail: number;
+}
 
 interface EmailTemplate {
   subject: string;
@@ -26,6 +28,11 @@ interface EmailTemplate {
   bodyGreeting: string;
   bodyText: string;
   footerText: string;
+  showBadges?: boolean;
+  memorialHeaderIcon?: string;
+  memorialRowIcon?: string;
+  memorialSuffix?: string;
+  memorialSubtitle?: string;
   colors: {
     primary: string;
     secondary: string;
@@ -33,13 +40,21 @@ interface EmailTemplate {
   };
 }
 
+// Memorial icon choices — traditions and neutral options; '' renders no icon.
+const MEMORIAL_ICONS = ['✡️', '✝️', '☦️', '☪️', '🕊️', '🌹', '🌷', '💐', '🌸', '🪷', '🕯️', '⭐', '🍃', ''] as const;
+
 const DEFAULT_TEMPLATE: EmailTemplate = {
-  subject: `🎂 {month} Birthday Reminders - ${familyConfig.familyName}`,
+  subject: defaultEmailSubject(),
   headerTitle: '🎂 Birthday Reminders',
   headerSubtitle: '{month} Celebrations',
   bodyGreeting: 'Dear Family,',
-  bodyText: 'Here are the upcoming birthdays for <strong>{month}</strong>. Please join us in celebrating these special family members!',
-  footerText: `This is an automated message from ${familyConfig.siteName}.`,
+  bodyText: 'Here are the upcoming birthdays for <strong>{month}</strong>. Please join us in remembering and celebrating these special family members!',
+  footerText: defaultEmailFooter(),
+  showBadges: false,
+  memorialHeaderIcon: memorialDefaults().headerIcon,
+  memorialRowIcon: memorialDefaults().rowIcon,
+  memorialSuffix: memorialDefaults().suffix,
+  memorialSubtitle: '',
   colors: {
     primary: '#D77A69',
     secondary: '#DAA520',
@@ -56,9 +71,11 @@ interface EmailLog {
   sentBy: string;
   sentByEmail: string;
   sentAt: string;
-  status: 'success' | 'partial' | 'failed';
+  // 'sending' until the run finishes: one cut off by the time limit stays so
+  status: 'success' | 'partial' | 'failed' | 'sending';
   successCount: number;
   failedCount: number;
+  skippedCount?: number;
   errors?: string[];
   month?: number;
 }
@@ -66,12 +83,19 @@ interface EmailLog {
 export default function BirthdayMailer() {
   const { members } = useFamily();
   const [selectedMonth, setSelectedMonth] = useState(() => {
-    // Default to next month (what the cron would send)
-    return (new Date().getMonth() + 1) % 12;
+    // Default to the month the next automatic email carries (lib/email/schedule.ts)
+    return nextMonthlyEmail().birthdaysMonth;
   });
   const [progress, setProgress] = useState<EmailProgress | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  // The "Are you sure?" step before a real send: the count the route gave, for one month.
+  const [confirmSend, setConfirmSend] = useState<SendConfirmation | null>(null);
+  const [checkingCount, setCheckingCount] = useState(false);
+  // What the last test email said about the live run: how many it reaches, when, and the switch.
+  const [testNote, setTestNote] = useState<string | null>(null);
+  // The last test's delivery check: addresses on the list that may not receive, by reason.
+  const [testDelivery, setTestDelivery] = useState<DeliveryCheck | null>(null);
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
   const [showEmailLogs, setShowEmailLogs] = useState(false);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
@@ -81,64 +105,46 @@ export default function BirthdayMailer() {
   const [templateLoading, setTemplateLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  const [cronSettings, setCronSettings] = useState<CronSettings>({ enabled: true, dayOfMonth: 28 });
-  const [cronLoading, setCronLoading] = useState(true);
-  const [cronSaving, setCronSaving] = useState(false);
-  const [showCronSettings, setShowCronSettings] = useState(false);
-  const [pendingCron, setPendingCron] = useState<CronSettings>({ enabled: true, dayOfMonth: 28 });
+  // The automatic email's on/off switch (settings/monthlyMailer). null while loading.
+  const [mailerOn, setMailerOn] = useState<boolean | null>(null);
+  const [switching, setSwitching] = useState(false);
 
   const birthdays = getBirthdaysInMonth(members || [], selectedMonth);
 
-  const loadCronSettings = useCallback(async () => {
-    try {
-      setCronLoading(true);
-      const res = await authFetch('/api/admin/cron-settings');
-      if (res.ok) {
-        const data = await res.json();
-        setCronSettings(data.settings);
-        setPendingCron(data.settings);
-      }
-    } catch {
-      // keep defaults
-    } finally {
-      setCronLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     loadTemplate();
-    loadCronSettings();
-  }, [loadCronSettings]);
+    loadMailerSwitch();
+  }, []);
 
-  function nextSendDate(dayOfMonth: number): string {
-    const now = new Date();
-    const todayUTC = now.getUTCDate();
-    const candidate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), dayOfMonth, 9, 0, 0));
-    if (todayUTC >= dayOfMonth) {
-      candidate.setUTCMonth(candidate.getUTCMonth() + 1);
+  async function loadMailerSwitch() {
+    try {
+      const response = await authFetch('/api/admin/mailer-switch');
+      const data = await response.json();
+      if (response.ok) setMailerOn(data.enabled === true);
+    } catch (error) {
+      console.error('Error loading the monthly email switch:', error);
     }
-    return candidate.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
   }
 
-  async function handleSaveCronSettings() {
-    setCronSaving(true);
+  async function handleToggleMailer() {
+    if (mailerOn === null) return;
+    setSwitching(true);
     try {
-      const res = await authFetch('/api/admin/cron-settings', {
+      const response = await authFetch('/api/admin/mailer-switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pendingCron),
+        body: JSON.stringify({ enabled: !mailerOn }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || 'Failed');
-      const data = await res.json();
-      setCronSettings(data.settings);
-      setPendingCron(data.settings);
-      showMessageNotification('success', 'Schedule saved');
-      setShowCronSettings(false);
-    } catch (err: any) {
-      showMessageNotification('error', err.message);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Failed to switch the monthly email');
+      setMailerOn(data.enabled === true);
+      showMessageNotification('success', data.enabled
+        ? 'The monthly email is on: it goes out automatically each month.'
+        : 'The monthly email is off: nothing is sent automatically.');
+    } catch (error) {
+      showMessageNotification('error', error instanceof Error ? error.message : String(error));
     } finally {
-      setCronSaving(false);
+      setSwitching(false);
     }
   }
 
@@ -174,8 +180,8 @@ export default function BirthdayMailer() {
 
       setSavedTemplate(template);
       showMessageNotification('success', 'Template saved!');
-    } catch (error: any) {
-      showMessageNotification('error', error.message);
+    } catch (error) {
+      showMessageNotification('error', error instanceof Error ? error.message : String(error));
     } finally {
       setSaving(false);
     }
@@ -208,6 +214,8 @@ export default function BirthdayMailer() {
 
   async function handleSendTestEmail() {
     setIsSendingTest(true);
+    setTestNote(null);
+    setTestDelivery(null);
     try {
       const response = await authFetch('/api/send-test-email', {
         method: 'POST',
@@ -218,6 +226,11 @@ export default function BirthdayMailer() {
       const result = await response.json();
       if (response.ok) {
         showMessageNotification('success', `Test email sent to ${result.recipient}`);
+        if (typeof result.note === 'string') setTestNote(result.note);
+        const delivery = result.delivery as DeliveryCheck | undefined;
+        if (delivery && typeof delivery.summary === 'string' && Array.isArray(delivery.groups) && Array.isArray(delivery.notes)) {
+          setTestDelivery(delivery);
+        }
         // Refresh logs if visible
         if (showEmailLogs) {
           loadEmailLogs();
@@ -225,8 +238,8 @@ export default function BirthdayMailer() {
       } else {
         throw new Error(result.error || 'Failed to send test email');
       }
-    } catch (error: any) {
-      showMessageNotification('error', error.message);
+    } catch (error) {
+      showMessageNotification('error', error instanceof Error ? error.message : String(error));
     } finally {
       setIsSendingTest(false);
     }
@@ -252,7 +265,33 @@ export default function BirthdayMailer() {
     }
   }
 
-  async function handleSendEmails() {
+  // "Send to Mailing List" asks first (lib/email/sendConfirm.ts): the route
+  // gives the count without sending, the screen asks "Are you sure? This
+  // emails N people", and only "Send" sends, carrying that N.
+  async function handleAskToSend() {
+    const month = selectedMonth;
+    setCheckingCount(true);
+    setConfirmSend(null);
+    try {
+      const response = await authFetch('/api/send-birthday-emails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month, countOnly: true }),
+      });
+      const result = await response.json();
+      if (!response.ok || !Number.isInteger(result.recipients)) {
+        throw new Error(result.error || 'Could not count the mailing list');
+      }
+      setConfirmSend({ month, count: result.recipients, withoutEmail: result.withoutEmail ?? 0 });
+    } catch (error) {
+      showMessageNotification('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setCheckingCount(false);
+    }
+  }
+
+  async function handleSendEmails(confirmed: SendConfirmation) {
+    setConfirmSend(null);
     setIsSending(true);
     setProgress({
       total: 0,
@@ -267,11 +306,15 @@ export default function BirthdayMailer() {
       const response = await authFetch('/api/send-birthday-emails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ month: selectedMonth }),
+        body: JSON.stringify({ month: confirmed.month, confirmCount: confirmed.count }),
       });
 
       if (!response.ok) {
         const error = await response.json();
+        // The list changed since the question: ask again with the new number.
+        if (response.status === 409 && Number.isInteger(error.recipients)) {
+          setConfirmSend({ month: confirmed.month, count: error.recipients, withoutEmail: error.withoutEmail ?? 0 });
+        }
         throw new Error(error.error || 'Failed to send emails');
       }
 
@@ -313,111 +356,52 @@ export default function BirthdayMailer() {
     }
   }
 
-  const progressPercentage = progress ? (progress.sent / progress.total) * 100 : 0;
-  const nextMonth = (new Date().getMonth() + 1) % 12;
+  const progressPercentage = progress && progress.total > 0
+    ? ((progress.sent + progress.failed + (progress.skipped ?? 0)) / progress.total) * 100
+    : 0;
+  // The next run and the month it carries: after this month's run that is next month's (lib/email/schedule.ts).
+  const nextRun = nextMonthlyEmail();
+  const nextMonth = nextRun.birthdaysMonth;
+  const nextRunDay = nextRun.runAt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
   return (
     <div className="space-y-6">
-      {/* Cron Scheduler */}
-      <div className="card">
-        <button
-          onClick={() => setShowCronSettings(!showCronSettings)}
-          className="w-full flex items-center justify-between text-left"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
-              <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="text-lg font-display">Automatic Email Schedule</h3>
-              {cronLoading ? (
-                <p className="text-sm text-text/50">Loading...</p>
-              ) : (
-                <p className="text-sm text-text/60">
-                  {cronSettings.enabled
-                    ? <>Sends on the <strong>{cronSettings.dayOfMonth}{ordinal(cronSettings.dayOfMonth)}</strong> of each month · next: <strong>{nextSendDate(cronSettings.dayOfMonth)}</strong></>
-                    : <span className="text-amber-600 font-medium">Disabled — automatic emails are off</span>
-                  }
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${cronSettings.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-              {cronSettings.enabled ? 'Active' : 'Disabled'}
-            </span>
-            <svg
-              className={`w-5 h-5 text-text/40 transition-transform ${showCronSettings ? 'rotate-180' : ''}`}
-              fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+      {/* Cron Schedule Info */}
+      <div className="card bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200">
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+            <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
-        </button>
-
-        {showCronSettings && (
-          <div className="mt-6 pt-6 border-t space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Enable automatic monthly emails</p>
-                <p className="text-xs text-text/50 mt-0.5">When off, no emails are sent automatically — you can still send manually below</p>
-              </div>
-              <button
-                onClick={() => setPendingCron(p => ({ ...p, enabled: !p.enabled }))}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${pendingCron.enabled ? 'bg-primary' : 'bg-gray-300'}`}
+          <div className="flex-1">
+            <h3 className="text-lg font-display text-blue-900 mb-1">Automatic Monthly Emails</h3>
+            <p className="text-sm text-blue-700 mb-2">
+              Emails are sent automatically at <strong>1 PM Eastern {sendDayWords()}</strong>, with the upcoming month&apos;s birthdays.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <span
+                data-testid="mailer-switch-state"
+                className={`text-sm font-medium ${mailerOn ? 'text-green-700' : 'text-red-700'}`}
               >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${pendingCron.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1.5">
-                Send on day <strong>{pendingCron.dayOfMonth}</strong> of each month
-              </label>
-              <input
-                type="range"
-                min={1}
-                max={28}
-                value={pendingCron.dayOfMonth}
-                onChange={e => setPendingCron(p => ({ ...p, dayOfMonth: parseInt(e.target.value) }))}
-                className="w-full accent-primary"
-                disabled={!pendingCron.enabled}
-              />
-              <div className="flex justify-between text-xs text-text/40 mt-1">
-                <span>1st</span>
-                <span>7th</span>
-                <span>14th</span>
-                <span>21st</span>
-                <span>28th</span>
-              </div>
-              {pendingCron.enabled && (
-                <p className="text-xs text-text/50 mt-2">
-                  Next send: <strong>{nextSendDate(pendingCron.dayOfMonth)}</strong> (9:00 AM UTC)
-                </p>
-              )}
-              <p className="text-xs text-text/40 mt-1">Max 28 — avoids month-length issues (Feb, etc.)</p>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
+                {mailerOn === null
+                  ? 'Checking whether it is on...'
+                  : mailerOn
+                    ? `On. Next email: ${nextRunDay}, with ${MONTH_NAMES[nextMonth]}'s birthdays.`
+                    : `Off: nothing is sent automatically. Turn it on before ${nextRunDay} to send ${MONTH_NAMES[nextMonth]}'s birthdays.`}
+              </span>
               <button
-                onClick={() => { setPendingCron(cronSettings); setShowCronSettings(false); }}
-                className="px-4 py-2 border border-gray-300 text-text/70 rounded-lg hover:bg-gray-50 text-sm font-medium"
-                disabled={cronSaving}
+                type="button"
+                data-testid="mailer-switch"
+                onClick={handleToggleMailer}
+                disabled={mailerOn === null || switching}
+                className="btn-outline text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveCronSettings}
-                disabled={cronSaving}
-                className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 text-sm font-medium disabled:opacity-50"
-              >
-                {cronSaving ? 'Saving...' : 'Save Schedule'}
+                {switching ? 'Saving...' : mailerOn ? 'Turn off' : 'Turn on'}
               </button>
             </div>
           </div>
-        )}
+        </div>
       </div>
 
       {message && (
@@ -525,6 +509,72 @@ export default function BirthdayMailer() {
                   </div>
 
                   <div>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={template.showBadges === true}
+                        onChange={(e) => setTemplate({ ...template, showBadges: e.target.checked })}
+                        className="w-4 h-4 rounded border-gray-300 cursor-pointer"
+                      />
+                      <span className="text-sm font-ui font-medium text-text/70">Show photo badges</span>
+                    </label>
+                    <p className="text-xs text-text/50 mt-1 ml-6">
+                      Off by default. When on, each person shows their photo (or an initial circle). Turn on once members have uploaded photos.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-ui font-medium text-text/70 mb-2">Memorial Style</label>
+                    <p className="text-xs text-text/50 mb-2">
+                      How deceased family members appear in the &quot;Remembering This Month&quot; section.
+                    </p>
+                    <div className="space-y-3">
+                      <div>
+                        <span className="block text-xs font-ui text-text/60 mb-1">Line under the heading (optional)</span>
+                        <input
+                          type="text"
+                          value={template.memorialSubtitle ?? DEFAULT_TEMPLATE.memorialSubtitle}
+                          onChange={(e) => setTemplate({ ...template, memorialSubtitle: e.target.value })}
+                          placeholder="Leave empty to show the heading alone"
+                          maxLength={200}
+                          className="w-full px-3 py-1.5 border border-gray-200 rounded text-sm"
+                        />
+                      </div>
+                      {([['memorialHeaderIcon', 'Section icon'], ['memorialRowIcon', 'Icon before each name']] as const).map(([key, label]) => (
+                        <div key={key}>
+                          <span className="block text-xs font-ui text-text/60 mb-1">{label}</span>
+                          <div className="flex flex-wrap gap-1">
+                            {MEMORIAL_ICONS.map((icon) => (
+                              <button
+                                key={icon || 'none'}
+                                type="button"
+                                onClick={() => setTemplate({ ...template, [key]: icon })}
+                                className={`px-2 py-1 rounded border text-base leading-none ${(template[key] ?? DEFAULT_TEMPLATE[key]) === icon ? 'border-primary bg-primary/10' : 'border-gray-200 hover:border-gray-300'}`}
+                                title={icon ? icon : 'None'}
+                              >
+                                {icon || <span className="text-xs text-text/50">None</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      <div>
+                        <span className="block text-xs font-ui text-text/60 mb-1">Suffix after name</span>
+                        <input
+                          type="text"
+                          value={template.memorialSuffix ?? DEFAULT_TEMPLATE.memorialSuffix}
+                          onChange={(e) => setTemplate({ ...template, memorialSuffix: e.target.value })}
+                          placeholder="e.g. z&quot;l — leave empty for none"
+                          className="w-full max-w-xs px-3 py-1.5 border border-gray-200 rounded text-sm"
+                        />
+                        <p className="text-xs text-text/50 mt-1">
+                          z&quot;l is the Jewish honorific (zichrono/ah livracha — of blessed memory). Other traditions can use e.g. RIP, ✝, or none.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
                     <label className="block text-sm font-ui font-medium text-text/70 mb-2">Email Colors</label>
                     <div className="flex gap-4">
                       {(['primary', 'secondary', 'accent'] as const).map((colorKey) => (
@@ -615,10 +665,11 @@ export default function BirthdayMailer() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium truncate">
                         {member.firstName} {member.lastName}
+                        {member.deathDate && (template.memorialSuffix ?? DEFAULT_TEMPLATE.memorialSuffix) ? ` ${(template.memorialSuffix ?? DEFAULT_TEMPLATE.memorialSuffix)}` : ''}
                       </p>
                       <p className="text-xs text-text/50">
                         {MONTH_NAMES[selectedMonth]} {day} • {member.deathDate
-                          ? `🕯️ In Loving Memory (${member.birthDate?.slice(0, 4)}–${member.deathDate.slice(0, 4)})`
+                          ? `${(template.memorialRowIcon ?? DEFAULT_TEMPLATE.memorialRowIcon) ? `${template.memorialRowIcon ?? DEFAULT_TEMPLATE.memorialRowIcon} ` : ''}In Loving Memory (${member.birthDate?.slice(0, 4)}–${member.deathDate.slice(0, 4)})`
                           : `Turning ${age}`}
                       </p>
                     </div>
@@ -641,16 +692,64 @@ export default function BirthdayMailer() {
               {isSendingTest ? 'Sending...' : 'Send Test to Me'}
             </button>
             <button
-              onClick={handleSendEmails}
-              disabled={isSending || isSendingTest || birthdays.length === 0}
+              onClick={handleAskToSend}
+              disabled={isSending || isSendingTest || checkingCount || birthdays.length === 0}
               className="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isSending ? 'Sending...' : 'Send to Mailing List'}
+              {isSending ? 'Sending...' : checkingCount ? 'Counting...' : 'Send to Mailing List'}
             </button>
           </div>
+          {confirmSend && confirmSend.month === selectedMonth && (
+            <div data-testid="send-confirm" role="alertdialog" aria-label="Confirm sending to the mailing list"
+              className="mt-3 border border-amber-300 bg-amber-50 rounded-lg p-4">
+              <p className="text-sm text-text/80">
+                {confirmQuestion(confirmSend.count, MONTH_NAMES[confirmSend.month], confirmSend.withoutEmail)}
+              </p>
+              <div className="flex gap-3 mt-3">
+                <button
+                  onClick={() => setConfirmSend(null)}
+                  className="btn-outline flex-1"
+                >
+                  Cancel
+                </button>
+                <button
+                  data-testid="send-confirm-yes"
+                  onClick={() => handleSendEmails(confirmSend)}
+                  disabled={isSending || isSendingTest}
+                  className="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Send to {people(confirmSend.count)}
+                </button>
+              </div>
+            </div>
+          )}
           <p className="text-xs text-text/50 mt-2 text-center">
             Test email sends only to your account. Mailing list sends to all subscribed users.
           </p>
+          {testNote && (
+            <p data-testid="test-send-reach" className="text-sm text-text/70 mt-2 text-center">
+              {testNote}
+            </p>
+          )}
+          {testDelivery && (
+            <div data-testid="test-send-delivery" className="mt-3 text-sm text-text/70 bg-gray-50 border border-gray-200 rounded-lg p-3">
+              <p className="font-medium text-text/80">Delivery check</p>
+              <p className="mt-1">{testDelivery.summary}</p>
+              {testDelivery.groups.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {testDelivery.groups.map((group) => (
+                    <li key={`${group.reason}|${group.domain ?? ''}`}>
+                      <span className="font-medium">{group.text}:</span>{' '}
+                      <span className="break-all">{group.addresses.join(', ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {testDelivery.notes.map((line, i) => (
+                <p key={i} className="mt-1 text-xs text-text/60">{line}</p>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -676,6 +775,11 @@ export default function BirthdayMailer() {
               <p className="text-sm text-green-700 font-medium">
                 ✓ {progress.sent} email{progress.sent !== 1 ? 's' : ''} sent successfully
               </p>
+              {(progress.skipped ?? 0) > 0 && (
+                <p className="text-xs text-green-700 mt-1">
+                  {progress.skipped} already had this month&apos;s email and {progress.skipped === 1 ? 'was' : 'were'} not sent it again.
+                </p>
+              )}
             </div>
           )}
 
@@ -744,7 +848,7 @@ export default function BirthdayMailer() {
                       className={`p-3 rounded-lg border ${
                         log.status === 'success'
                           ? 'bg-green-50 border-green-200'
-                          : log.status === 'partial'
+                          : log.status === 'partial' || log.status === 'sending'
                             ? 'bg-amber-50 border-amber-200'
                             : 'bg-red-50 border-red-200'
                       }`}
@@ -763,11 +867,17 @@ export default function BirthdayMailer() {
                           <span className={`text-xs font-medium ${
                             log.status === 'success'
                               ? 'text-green-700'
-                              : log.status === 'partial'
+                              : log.status === 'partial' || log.status === 'sending'
                                 ? 'text-amber-700'
                                 : 'text-red-700'
                           }`}>
-                            {log.status === 'success' ? 'Success' : log.status === 'partial' ? 'Partial' : 'Failed'}
+                            {log.status === 'success'
+                              ? 'Success'
+                              : log.status === 'partial'
+                                ? 'Partial'
+                                : log.status === 'sending'
+                                  ? 'Sending, or cut off'
+                                  : 'Failed'}
                           </span>
                         </div>
                         <span className="text-xs text-text/50">
@@ -780,6 +890,7 @@ export default function BirthdayMailer() {
                           {log.recipientCount} recipient{log.recipientCount !== 1 ? 's' : ''}
                           {log.successCount > 0 && ` (${log.successCount} sent)`}
                           {log.failedCount > 0 && ` (${log.failedCount} failed)`}
+                          {(log.skippedCount ?? 0) > 0 && ` (${log.skippedCount} already had it)`}
                         </span>
                         <span className="text-xs text-text/50">by {log.sentByEmail}</span>
                       </div>

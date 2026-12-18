@@ -6,13 +6,26 @@ import { useAuth } from '@/components/auth/AuthContext';
 import { authFetch } from '@/lib/api-client';
 import EditMemberModal from '@/components/admin/EditMemberModal';
 import MemberCombobox from '@/components/ui/MemberCombobox';
+import dynamic from 'next/dynamic';
 import type { FamilyMember, User } from '@/types';
 import { parseLocalDate } from '@/lib/dates';
-import { familyConfig } from '@/family.config';
+import { familyConfig, isEnabled } from '@/family.config';
 import { memorialLine } from '@/lib/memorial';
+import { pickRootMember } from '@/lib/family-root';
+import { effectiveBurial, formatBurialPlace, formatBurialPlot } from '@/lib/geo/burial';
+import type { TreeView } from '@/lib/screens';
 
 // Map of family member ID to linked user profile
+// Leaflet needs `window`, and the tree should not pay for it: load on demand.
+const FamilyMap = dynamic(() => import('@/components/ui/FamilyMap'), {
+  ssr: false,
+  loading: () => <div className="card text-center text-text/60">Loading map…</div>,
+});
+
 type UserProfileMap = Map<string, Pick<User, 'id' | 'email' | 'phone1' | 'phone2' | 'address'>>;
+
+// A member's address (state, zip) or a linked user's (region, postalCode).
+type AnyAddress = NonNullable<FamilyMember['address']> & NonNullable<User['address']>;
 
 interface TreeNode {
   id: string;
@@ -38,7 +51,8 @@ function renderBiographyWithLinks(
 
   // Create maps for both full names and first names
   const fullNameToMember = new Map<string, FamilyMember>();
-  const firstNameToMember = new Map<string, FamilyMember>();
+  // null marks a first name shared by several members (not matched).
+  const firstNameToMember = new Map<string, FamilyMember | null>();
 
   members.forEach(m => {
     const fullName = `${m.firstName} ${m.lastName}`;
@@ -49,7 +63,7 @@ function renderBiographyWithLinks(
     if (firstName.length >= 3) {
       // If multiple members have the same first name, don't use it for matching
       if (firstNameToMember.has(firstName)) {
-        firstNameToMember.set(firstName, null as any); // Mark as ambiguous
+        firstNameToMember.set(firstName, null); // Mark as ambiguous
       } else {
         firstNameToMember.set(firstName, m);
       }
@@ -96,7 +110,14 @@ function renderBiographyWithLinks(
   });
 }
 
-export default function FamilyTreeView() {
+interface FamilyTreeViewProps {
+  /** Tree or map. The address decides (/ or /map, lib/screens.ts). */
+  viewMode: TreeView;
+  /** The Tree / Map switch: navigates to the other address. */
+  onViewModeChange: (mode: TreeView) => void;
+}
+
+export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTreeViewProps) {
   const { members, refreshData } = useFamily();
   const { isAdmin, userData } = useAuth();
   const [selectedPerson, setSelectedPerson] = useState<FamilyMember | null>(null);
@@ -109,10 +130,20 @@ export default function FamilyTreeView() {
   const [showRelationshipFinder, setShowRelationshipFinder] = useState(false);
   const [relationshipPerson1, setRelationshipPerson1] = useState<FamilyMember | null>(null);
   const [relationshipPerson2, setRelationshipPerson2] = useState<FamilyMember | null>(null);
-  const [memberSearch, setMemberSearch] = useState('');
-  const [showMemberSearchDrop, setShowMemberSearchDrop] = useState(false);
-  const memberSearchRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // "Hide me from the map": the server resolves which member is "me".
+  async function setSelfHiddenOnMap(hidden: boolean) {
+    const response = await authFetch('/api/family/map-visibility', {
+      method: 'POST',
+      body: JSON.stringify({ hidden }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'Could not update map visibility');
+    }
+    await refreshData(true);
+  }
 
   // Load linked user profiles (family member ID -> user contact info)
   useEffect(() => {
@@ -165,18 +196,9 @@ export default function FamilyTreeView() {
 
     const memberMap = new Map(members.map(m => [m.id, m]));
 
-    let primaryFounder: FamilyMember | undefined;
-
-    // Use configured root member if set
-    if (configuredRootId) {
-      primaryFounder = memberMap.get(configuredRootId);
-    }
-
-    // Fallback: pick a founder (a member with no parents) as the tree root
-    if (!primaryFounder) {
-      const founders = members.filter(m => !m.parentIds || m.parentIds.length === 0);
-      primaryFounder = founders.find(m => m.gender === 'male') || founders[0];
-    }
+    // The configured root, else the parentless member heading the largest line
+    // (lib/family-root.ts). Never chosen by name.
+    const primaryFounder: FamilyMember | undefined = pickRootMember(members, configuredRootId);
 
     if (!primaryFounder) return;
 
@@ -259,6 +281,10 @@ export default function FamilyTreeView() {
     }
 
     const tree = buildNode(primaryFounder, 0, new Set<string>(), true); // true = root level (filter first marriage children)
+    // Rebuilt, and the root re-expanded, whenever the members or the root
+    // setting change. Deriving it during render instead would also reset the
+    // expanded path there; left as it is.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRootNode(tree);
 
     // Auto-expand the root
@@ -298,69 +324,6 @@ export default function FamilyTreeView() {
 
     return nodes;
   }, [rootNode, expandedPath]);
-
-  // Find the path (array of TreeNode primary IDs) from root to the node containing memberId.
-  // Returns null if member is not reachable in the tree.
-  function findPathToMember(node: TreeNode, targetId: string, pathSoFar: string[]): string[] | null {
-    const currentPath = [...pathSoFar, node.id];
-    if (node.primary.id === targetId || node.spouse?.id === targetId) {
-      return currentPath;
-    }
-    for (const child of node.children) {
-      const result = findPathToMember(child, targetId, currentPath);
-      if (result !== null) return result;
-    }
-    return null;
-  }
-
-  // Jump the tree view to a specific member and open their profile.
-  function jumpToMember(member: FamilyMember) {
-    setMemberSearch('');
-    setShowMemberSearchDrop(false);
-    setSelectedPerson(member);
-
-    if (!rootNode) return;
-
-    // Try navigating to the member directly
-    let path = findPathToMember(rootNode, member.id, []);
-
-    // If not found as primary, try via their spouse (spouse married into tree)
-    if (!path && member.spouseId) {
-      path = findPathToMember(rootNode, member.spouseId, []);
-    }
-
-    if (path && path.length > 0) {
-      setExpandedPath(path);
-      // Scroll to show tree after React re-render
-      setTimeout(() => {
-        containerRef.current?.scrollTo({ left: containerRef.current.scrollWidth, behavior: 'smooth' });
-      }, 150);
-    }
-  }
-
-  // Dismiss member search dropdown on outside click
-  useEffect(() => {
-    function onClickOutside(e: MouseEvent) {
-      if (memberSearchRef.current && !memberSearchRef.current.contains(e.target as Node)) {
-        setShowMemberSearchDrop(false);
-      }
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, []);
-
-  // Filtered member search results
-  const memberSearchResults = useCallback((): FamilyMember[] => {
-    const q = memberSearch.trim().toLowerCase();
-    if (!q) return [];
-    return members
-      .filter(m => {
-        const full = `${m.firstName} ${m.middleName || ''} ${m.lastName}`.toLowerCase();
-        return full.includes(q) || m.firstName.toLowerCase().startsWith(q) || m.lastName.toLowerCase().startsWith(q);
-      })
-      .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`))
-      .slice(0, 8);
-  }, [members, memberSearch]);
 
   // Handle expanding a node
   function handleExpand(node: TreeNode, columnIndex: number) {
@@ -1027,14 +990,14 @@ export default function FamilyTreeView() {
   const expandedNodes = getExpandedNodes();
   const breadcrumbs = getBreadcrumbs();
 
-  // Get parents of the founding couple (paternal = Ezra's parents, maternal = Matilda's parents)
+  // Get parents of the founding couple (paternal = the root member's parents, maternal = their spouse's parents)
   // Also get first marriage info (previous spouse and their children)
   const getFoundingAncestralInfo = useCallback(() => {
     if (!rootNode) return { paternal: null, maternal: null, firstMarriage: null };
 
     const memberMap = new Map(members.map(m => [m.id, m]));
 
-    // Get primary's parents (Ezra's parents = paternal side)
+    // Get primary's parents (the root member's parents = paternal side)
     let paternalParents: { father?: FamilyMember; mother?: FamilyMember } | null = null;
     if (rootNode.primary.parentIds && rootNode.primary.parentIds.length > 0) {
       const parents = rootNode.primary.parentIds
@@ -1048,7 +1011,7 @@ export default function FamilyTreeView() {
       }
     }
 
-    // Get spouse's parents (Matilda's parents = maternal side)
+    // Get spouse's parents (the spouse's parents = maternal side)
     let maternalParents: { father?: FamilyMember; mother?: FamilyMember } | null = null;
     if (rootNode.spouse?.parentIds && rootNode.spouse.parentIds.length > 0) {
       const parents = rootNode.spouse.parentIds
@@ -1119,58 +1082,33 @@ export default function FamilyTreeView() {
     <div className="space-y-4">
       {/* Header */}
       <div className="card">
-        <div className="flex justify-between items-start mb-4 flex-wrap gap-3">
+        <div className="flex justify-between items-start mb-4">
           <div>
-            <h2 className="text-2xl font-display mb-2">Family Tree</h2>
+            <h2 className="text-2xl font-display mb-2">{viewMode === 'map' ? 'Family Map' : 'Family Tree'}</h2>
             <p className="text-text/70 font-ui text-sm">
-              Click on a family to expand and view their children
+              {viewMode === 'map'
+                ? 'Click a pin to see who is there, then a name to open their card'
+                : 'Click on a family to expand and view their children'}
             </p>
           </div>
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Jump-to-member search */}
-            <div ref={memberSearchRef} className="relative">
-              <div className="relative">
-                <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text/40 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" />
-                </svg>
-                <input
-                  type="text"
-                  value={memberSearch}
-                  onChange={e => { setMemberSearch(e.target.value); setShowMemberSearchDrop(true); }}
-                  onFocus={() => setShowMemberSearchDrop(true)}
-                  placeholder="Find a member…"
-                  className="input pl-8 pr-3 py-1.5 text-sm w-44"
-                  autoComplete="off"
-                />
-              </div>
-              {showMemberSearchDrop && memberSearchResults().length > 0 && (
-                <ul className="absolute z-50 left-0 mt-1 w-64 bg-white border border-accent/30 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                  {memberSearchResults().map(m => (
-                    <li
-                      key={m.id}
-                      onMouseDown={() => jumpToMember(m)}
-                      className="px-3 py-2 cursor-pointer hover:bg-amber-50 transition-colors"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-sm font-ui ${m.deathDate ? 'text-text/60' : 'text-text'}`}>
-                          {m.firstName} {m.middleName ? `${m.middleName} ` : ''}{m.lastName}
-                          {m.deathDate && <span className="ml-1 text-xs">🕯️</span>}
-                        </span>
-                        {m.birthDate && (
-                          <span className="text-xs text-text/40 ml-2">b. {m.birthDate.split('-')[0]}</span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {showMemberSearchDrop && memberSearch.trim() && memberSearchResults().length === 0 && (
-                <div className="absolute z-50 left-0 mt-1 w-64 bg-white border border-accent/30 rounded-lg shadow-lg p-3">
-                  <p className="text-sm text-text/50">No members found</p>
-                </div>
-              )}
+          <div className="flex items-center gap-4">
+            {isEnabled('map') && (
+            <div className="inline-flex rounded-lg border border-gray-200 p-0.5 text-sm" role="group" aria-label="View">
+              {(['tree', 'map'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onViewModeChange(mode)}
+                  aria-pressed={viewMode === mode}
+                  className={`px-3 py-1 rounded-md transition-colors ${
+                    viewMode === mode ? 'bg-primary text-white' : 'text-text/70 hover:bg-gray-100'
+                  }`}
+                >
+                  {mode === 'tree' ? 'Tree' : 'Map'}
+                </button>
+              ))}
             </div>
-
+            )}
             <button
               onClick={() => setShowRelationshipFinder(true)}
               className="flex items-center gap-2 px-3 py-1.5 text-sm bg-secondary/10 text-secondary hover:bg-secondary/20 rounded-lg transition-colors"
@@ -1189,7 +1127,7 @@ export default function FamilyTreeView() {
         </div>
 
         {/* Breadcrumb navigation */}
-        {breadcrumbs.length > 1 && (
+        {viewMode === 'tree' && breadcrumbs.length > 1 && (
           <div className="flex items-center gap-2 flex-wrap bg-gray-50 rounded-lg p-2">
             {breadcrumbs.map((crumb, index) => (
               <div key={crumb.id} className="flex items-center">
@@ -1210,10 +1148,19 @@ export default function FamilyTreeView() {
         )}
       </div>
 
-      {/* Horizontal scrolling tree */}
+      {viewMode === 'map' && (
+        <FamilyMap
+          members={members}
+          onSelectMember={setSelectedPerson}
+          selfMember={members.find(m => m.id === userData?.familyMemberId) ?? null}
+          onSetSelfHidden={setSelfHiddenOnMap}
+        />
+      )}
+
+      {/* Horizontal scrolling tree (kept mounted, hidden, while the map is shown) */}
       <div
         ref={containerRef}
-        className="overflow-x-auto pb-4"
+        className={viewMode === 'map' ? 'hidden' : 'overflow-x-auto pb-4'}
         style={{ scrollBehavior: 'smooth' }}
       >
         <div className="flex gap-6 min-w-max p-1">
@@ -1228,7 +1175,7 @@ export default function FamilyTreeView() {
                       First Marriage
                     </h3>
                     <p className="text-xs text-white/70">
-                      {rootNode.primary.firstName}'s Previous Family
+                      {rootNode.primary.firstName}&apos;s Previous Family
                     </p>
                   </div>
                   <div className="bg-rose-50 rounded-b-lg border-2 border-rose-200 border-t-0 p-3 space-y-2">
@@ -1278,7 +1225,7 @@ export default function FamilyTreeView() {
                 </div>
               )}
 
-              {/* Paternal ancestors (Ezra's parents) */}
+              {/* Paternal ancestors (the root member's parents) */}
               {foundingAncestralInfo.paternal && (
                 <div className="flex-shrink-0 w-64">
                   <div className="bg-gradient-to-r from-slate-600 to-slate-500 text-white px-4 py-2 rounded-t-lg">
@@ -1286,7 +1233,7 @@ export default function FamilyTreeView() {
                       Paternal Line
                     </h3>
                     <p className="text-xs text-white/70">
-                      {rootNode.primary.firstName}'s Parents
+                      {rootNode.primary.firstName}&apos;s Parents
                     </p>
                   </div>
                   <div className="bg-slate-50 rounded-b-lg border-2 border-slate-200 border-t-0 p-3 space-y-2">
@@ -1326,7 +1273,7 @@ export default function FamilyTreeView() {
                 </div>
               )}
 
-              {/* Maternal ancestors (Matilda's parents) */}
+              {/* Maternal ancestors (the spouse's parents) */}
               {foundingAncestralInfo.maternal && rootNode.spouse && (
                 <div className="flex-shrink-0 w-64">
                   <div className="bg-gradient-to-r from-slate-600 to-slate-500 text-white px-4 py-2 rounded-t-lg">
@@ -1334,7 +1281,7 @@ export default function FamilyTreeView() {
                       Maternal Line
                     </h3>
                     <p className="text-xs text-white/70">
-                      {rootNode.spouse.firstName}'s Parents
+                      {rootNode.spouse.firstName}&apos;s Parents
                     </p>
                   </div>
                   <div className="bg-slate-50 rounded-b-lg border-2 border-slate-200 border-t-0 p-3 space-y-2">
@@ -1543,6 +1490,34 @@ export default function FamilyTreeView() {
                   </div>
                 )}
 
+                {selectedPerson.deathDate && selectedPerson.deathPlace && (
+                  <div>
+                    <p className="text-xs text-text/50 uppercase tracking-wide">Place of Passing</p>
+                    <p className="font-semibold">{selectedPerson.deathPlace}</p>
+                  </div>
+                )}
+
+                {selectedPerson.deathDate && (() => {
+                  const burial = effectiveBurial(selectedPerson);
+                  if (!burial) return null;
+                  const where = formatBurialPlace(burial);
+                  const plot = formatBurialPlot(burial);
+                  return (
+                    <div>
+                      <p className="text-xs text-text/50 uppercase tracking-wide">Burial</p>
+                      {where && <p className="font-semibold">{where}</p>}
+                      {plot && <p className="text-sm">{plot}</p>}
+                      {burial.hebrewName && (
+                        <p className="text-sm" dir="auto">
+                          <span className="text-text/50">On the stone: </span>
+                          {burial.hebrewName}
+                        </p>
+                      )}
+                      {burial.notes && <p className="text-sm text-text/70 whitespace-pre-line">{burial.notes}</p>}
+                    </div>
+                  );
+                })()}
+
                 {selectedPerson.biography && (
                   <div>
                     <p className="text-xs text-text/50 uppercase tracking-wide">Biography</p>
@@ -1743,10 +1718,10 @@ export default function FamilyTreeView() {
                             </svg>
                             <span className="text-sm text-blue-700">
                               {address.street}
-                              {((address as any).city) && `, ${(address as any).city}`}
-                              {((address as any).state || (address as any).region) && `, ${(address as any).state || (address as any).region}`}
-                              {((address as any).zip || (address as any).postalCode) && ` ${(address as any).zip || (address as any).postalCode}`}
-                              {(address as any).country && `, ${(address as any).country}`}
+                              {((address as AnyAddress).city) && `, ${(address as AnyAddress).city}`}
+                              {((address as AnyAddress).state || (address as AnyAddress).region) && `, ${(address as AnyAddress).state || (address as AnyAddress).region}`}
+                              {((address as AnyAddress).zip || (address as AnyAddress).postalCode) && ` ${(address as AnyAddress).zip || (address as AnyAddress).postalCode}`}
+                              {(address as AnyAddress).country && `, ${(address as AnyAddress).country}`}
                             </span>
                           </div>
                         )}

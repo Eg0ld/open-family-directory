@@ -1,43 +1,54 @@
 import { NextRequest } from 'next/server';
-import { getRequestDb, getRequestTenant } from '@/lib/tenant';
-import { verifyAuth, unauthorizedResponse, forbiddenResponse } from '@/lib/api-auth';
+import { adminDb } from '@/lib/firebase/admin';
+import { verifyAuth, unauthorizedResponse } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
+import { familyConfig } from '@/family.config';
 
 export const runtime = 'nodejs';
 
-// Tenant-keyed cache so multi-tenant deployments never serve one family's
-// root member id to another. Self-host requests resolve to the 'default' key.
-const CACHE_TTL = 5 * 60 * 1000;
-const cache = new Map<string, { rootMemberId: string | null; ts: number }>();
+// In-memory cache for root member ID (refreshes every 5 minutes)
+let cachedRootMemberId: string | null = null;
+let cacheTimestamp: number = 0;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-// GET - Get root member ID (any authenticated user)
-// Optimized to minimize Firestore reads.
+// GET - Get root member ID (any whitelisted family member). The admin's pick
+// (settings/theme.rootMemberId) wins; else the deployment's
+// NEXT_PUBLIC_ROOT_MEMBER_ID; else null, and the tree picks a root itself.
+// This endpoint is optimized to minimize Firestore reads
 export async function GET(request: NextRequest) {
+  // Apply rate limiting
   const { response: rateLimitResponse } = await applyRateLimit(request, 'standard');
   if (rateLimitResponse) return rateLimitResponse;
 
-  // Verify the Firebase ID token and bind the caller to this tenant.
+  // Any whitelisted family member may read this; admin is not required.
+  // verifyAuth checks the ID token's signature and expiry AND that it maps to
+  // a whitelist record. (This used to accept any header starting "Bearer ".)
+  // It runs before the cache lookup so a cached value is never served to an
+  // unauthenticated caller.
   const auth = await verifyAuth(request);
   if (!auth.authenticated) {
-    return auth.forbidden ? forbiddenResponse(auth.error) : unauthorizedResponse(auth.error);
+    return unauthorizedResponse(auth.error);
   }
 
+  // Use cached value if still valid
   const now = Date.now();
-  const key = (await getRequestTenant()) ?? 'default';
-
-  const hit = cache.get(key);
-  if (hit && now - hit.ts < CACHE_TTL) {
-    return Response.json({ rootMemberId: hit.rootMemberId });
+  if (cachedRootMemberId !== null && now - cacheTimestamp < CACHE_TTL) {
+    return Response.json({ rootMemberId: cachedRootMemberId });
   }
 
   try {
-    const db = await getRequestDb();
-    const doc = await db.collection('settings').doc('theme').get();
-    const rootMemberId = doc.exists ? (doc.data()?.rootMemberId || null) : null;
+    const doc = await adminDb.collection('settings').doc('theme').get();
 
-    cache.set(key, { rootMemberId, ts: now });
+    if (doc.exists) {
+      const data = doc.data();
+      cachedRootMemberId = data?.rootMemberId || familyConfig.rootMemberId || null;
+    } else {
+      cachedRootMemberId = familyConfig.rootMemberId || null;
+    }
 
-    return Response.json({ rootMemberId });
+    cacheTimestamp = now;
+
+    return Response.json({ rootMemberId: cachedRootMemberId });
   } catch (error) {
     console.error('Error fetching root member setting:', error);
     return Response.json({ rootMemberId: null });

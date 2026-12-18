@@ -1,44 +1,74 @@
 'use client';
 
-import { useState } from 'react';
+import { startTransition, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthContext';
 import { useFamily } from '@/components/family/FamilyContext';
 import { authFetch } from '@/lib/api-client';
-import FamilyTreeView from './FamilyTreeView';
-import UserManagement from '@/components/admin/UserManagement';
-import BirthdayMailer from '@/components/admin/BirthdayMailer';
-import FamilyMemberManagement from '@/components/admin/FamilyMemberManagement';
-import ThemeSettings from '@/components/admin/ThemeSettings';
-import DataTools from '@/components/admin/DataTools';
-import BiographyGenerator from '@/components/admin/BiographyGenerator';
-import { familyConfig } from '@/family.config';
-type View = 'tree' | 'admin';
-type AdminTab = 'family' | 'users' | 'mailer' | 'biographies' | 'theme' | 'validation';
+import UserMenu from '@/components/ui/UserMenu';
+import { familyConfig, isEnabled, pdfFileStem } from '@/family.config';
+import {
+  DEFAULT_ADMIN_PATH,
+  ME_PATH,
+  SIGNED_OUT_PATH,
+  TREE_PATH,
+  isAdminPath,
+  pathForScreen,
+  screenForPath,
+} from '@/lib/screens';
+// "1:05" above a minute, "45 seconds" below.
+function formatCountdown(seconds: number): string {
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+}
 
-export default function Dashboard() {
-  const { userData, logout, isAdmin, isActualAdmin, viewAsUser, toggleViewAsUser, idleWarning } = useAuth();
+/**
+ * The signed-in frame: header, banners, and the screen the address names
+ * (`children`, from app/(directory)/). It stays mounted while the person
+ * moves between screens, so switching screens re-fetches only what the new
+ * screen itself loads.
+ */
+export default function Dashboard({ children }: { children: React.ReactNode }) {
+  const { userData, logout, isAdmin, isActualAdmin, viewAsUser, toggleViewAsUser, sessionWarning, staySignedIn } = useAuth();
   const { loading, refreshData } = useFamily();
-  const [activeView, setActiveView] = useState<View>('tree');
-  const [adminTab, setAdminTab] = useState<AdminTab>('family');
+  const pathname = usePathname();
+  const router = useRouter();
+  const inAdmin = isAdminPath(pathname);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  // Handle view switching - refresh data when going back to tree from admin
-  function handleViewSwitch() {
-    if (activeView === 'admin') {
-      // Switching from admin to tree - force refresh to show any changes
-      refreshData(true);
-      setActiveView('tree');
-    } else {
-      setActiveView('admin');
-    }
+  // The Admin Panel button reopens the admin screen last shown, as it did
+  // when the tab was kept in memory.
+  const [lastAdminPath, setLastAdminPath] = useState(DEFAULT_ADMIN_PATH);
+  const screen = screenForPath(pathname);
+  const adminPathNow = screen?.area === 'admin' ? pathForScreen(screen) : null;
+  if (adminPathNow && adminPathNow !== lastAdminPath) {
+    setLastAdminPath(adminPathNow);
   }
 
+  // Leaving the admin screens or My details for the tree (by any route: the
+  // header, the Back button, a link) reloads the family data with the server
+  // cache bypassed, so changes just made there show. A layout effect, so the
+  // tree is not painted with the old data first.
+  const previousPathRef = useRef(pathname);
+  useLayoutEffect(() => {
+    const previous = previousPathRef.current;
+    previousPathRef.current = pathname;
+    if (previous !== pathname && (isAdminPath(previous) || previous === ME_PATH) && !isAdminPath(pathname)) {
+      void refreshData(true);
+    }
+  }, [pathname, refreshData]);
+
+  // The Sign out buttons leave the browser on the tree, so whoever signs in
+  // next starts there. (A sign-out for time or from another tab keeps the
+  // address: signing back in returns to the same screen.)
   async function handleLogout() {
     try {
       await logout();
     } catch (error) {
       console.error('Error logging out:', error);
     }
+    if (pathname !== SIGNED_OUT_PATH) router.replace(SIGNED_OUT_PATH);
   }
 
   async function handleDownloadPdf() {
@@ -52,7 +82,7 @@ export default function Dashboard() {
 
       // Get the filename from Content-Disposition header or use default
       const contentDisposition = response.headers.get('Content-Disposition');
-      let filename = `${familyConfig.siteName.replace(/\s+/g, '_')}.pdf`;
+      let filename = `${pdfFileStem(familyConfig.siteName)}.pdf`;
       if (contentDisposition) {
         const match = contentDisposition.match(/filename="(.+)"/);
         if (match) filename = match[1];
@@ -93,50 +123,47 @@ export default function Dashboard() {
       <header className="bg-white shadow-sm border-b border-accent/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <button
-              onClick={() => {
-                if (activeView === 'admin') {
-                  refreshData(true); // Force refresh when leaving admin
-                }
-                setActiveView('tree');
-              }}
+            <Link
+              href={TREE_PATH}
               className="flex items-center gap-3 hover:opacity-80 transition-opacity"
             >
               <h1 className="text-2xl font-display font-bold text-primary">{familyConfig.siteName}</h1>
-            </button>
+            </Link>
             <div className="flex items-center gap-4">
-              <span className="text-sm text-text/60 hidden sm:block">
-                Welcome, {userData?.firstName || 'Guest'}
-              </span>
-              {familyConfig.featureFlags.pdfEnabled && (
-                <button
-                  onClick={handleDownloadPdf}
-                  disabled={downloadingPdf}
-                  className="flex items-center gap-1.5 text-sm text-text/60 hover:text-primary transition-colors disabled:opacity-50"
-                  title="Download Directory PDF"
-                >
-                  {downloadingPdf ? (
-                    <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                  ) : (
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                  )}
-                  <span className="hidden sm:inline">{downloadingPdf ? 'Generating...' : 'Download PDF'}</span>
-                </button>
+              {isEnabled('pdf') && (
+              <button
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                className="flex items-center gap-1.5 text-sm text-text/60 hover:text-primary transition-colors disabled:opacity-50"
+                title="Download Directory PDF"
+              >
+                {downloadingPdf ? (
+                  <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                )}
+                <span className="hidden sm:inline">{downloadingPdf ? 'Generating...' : 'Download PDF'}</span>
+              </button>
               )}
               {/* View as User toggle - only for actual admins */}
               {isActualAdmin && (
                 <button
                   onClick={() => {
-                    toggleViewAsUser();
-                    // If enabling preview mode, go back to tree view
-                    if (!viewAsUser && activeView === 'admin') {
-                      setActiveView('tree');
-                    }
+                    // One transition, so the preview starts as the tree
+                    // arrives, with no moment of the admin page saying it is
+                    // hidden.
+                    startTransition(() => {
+                      toggleViewAsUser();
+                      // If enabling preview mode, go back to tree view
+                      if (!viewAsUser && inAdmin) {
+                        router.push(TREE_PATH);
+                      }
+                    });
                   }}
                   className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                     viewAsUser
@@ -153,26 +180,18 @@ export default function Dashboard() {
                 </button>
               )}
               {isAdmin && (
-                <button
-                  onClick={handleViewSwitch}
+                <Link
+                  href={inAdmin ? TREE_PATH : lastAdminPath}
                   className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                    activeView === 'admin'
+                    inAdmin
                       ? 'bg-primary text-white'
                       : 'text-text/70 hover:text-text hover:bg-gray-100'
                   }`}
                 >
-                  {activeView === 'admin' ? 'Family Tree' : 'Admin Panel'}
-                </button>
+                  {inAdmin ? 'Family Tree' : 'Admin Panel'}
+                </Link>
               )}
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-1.5 text-sm text-text/60 hover:text-text transition-colors"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                </svg>
-                <span className="hidden sm:inline">Sign out</span>
-              </button>
+              <UserMenu firstName={userData?.firstName || ''} onSignOut={() => void handleLogout()} />
             </div>
           </div>
         </div>
@@ -195,53 +214,40 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Idle Warning Banner */}
-      {idleWarning && !viewAsUser && (
-        <div className="bg-amber-500 text-white py-2 px-4 text-center text-sm font-medium">
-          ⚠️ Your session will expire due to inactivity in less than 1 minute. Move your mouse or press a key to stay logged in.
+      {/* Sign-out warning (limits: lib/auth/session-policy.ts) */}
+      {sessionWarning && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="sticky top-0 z-50 bg-amber-500 text-white py-2 px-4 text-center text-sm font-medium"
+        >
+          {sessionWarning.reason === 'idle' ? (
+            <>
+              ⚠️ You will be signed out in {formatCountdown(sessionWarning.secondsLeft)} because the directory has not been used.
+              <button
+                onClick={staySignedIn}
+                className="ml-3 px-3 py-0.5 bg-white text-amber-700 hover:bg-amber-50 rounded text-xs font-semibold transition-colors"
+              >
+                Stay signed in
+              </button>
+            </>
+          ) : (
+            <>
+              ⚠️ For security you will be asked to sign in again in {formatCountdown(sessionWarning.secondsLeft)}. Please finish what you are doing.
+            </>
+          )}
+          <button
+            onClick={() => void handleLogout()}
+            className="ml-2 px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded text-xs font-semibold transition-colors"
+          >
+            Sign out now
+          </button>
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Content: the screen the address names (lib/screens.ts) */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeView === 'tree' && <FamilyTreeView />}
-        {activeView === 'admin' && isAdmin && (
-          <div className="space-y-6">
-            {/* Admin Tabs */}
-            <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-1 inline-flex gap-1 flex-wrap">
-              {[
-                { key: 'family', label: 'Family Tree Info' },
-                { key: 'users', label: 'Directory Users' },
-                ...(familyConfig.featureFlags.emailsEnabled
-                  ? [{ key: 'mailer', label: 'Monthly Email Management' }]
-                  : []),
-                { key: 'biographies', label: 'Biography Generator' },
-                { key: 'theme', label: 'Theme & Design Settings' },
-                { key: 'validation', label: 'Data Tools' },
-              ].map((tab) => (
-                <button
-                  key={tab.key}
-                  onClick={() => setAdminTab(tab.key as AdminTab)}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                    adminTab === tab.key
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-text/70 hover:text-text hover:bg-gray-50'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Admin Content */}
-            {adminTab === 'family' && <FamilyMemberManagement />}
-            {adminTab === 'users' && <UserManagement />}
-            {adminTab === 'mailer' && familyConfig.featureFlags.emailsEnabled && <BirthdayMailer />}
-            {adminTab === 'biographies' && <BiographyGenerator />}
-            {adminTab === 'theme' && <ThemeSettings />}
-            {adminTab === 'validation' && <DataTools />}
-          </div>
-        )}
+        {children}
       </main>
     </div>
   );

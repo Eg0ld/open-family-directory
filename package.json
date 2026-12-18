@@ -1,53 +1,73 @@
 {
   "name": "open-family-directory",
   "version": "0.1.0",
-  "description": "Open Family Directory - an agnostic, self-hostable family directory & tree built with Next.js + Firebase",
+  "description": "Open Family Directory - a self-hostable family directory and family tree built with Next.js + Firebase",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "echo \"lint temporarily disabled: eslint-config-next 16.2.6 crashes on eslint 10.4.0 (react/display-name rule, contextOrFilename.getFilename is not a function) -- needs eslint-config-next upgrade or eslint downgrade, see 2026-07-20 note\" && exit 0",
-    "test": "TZ=America/New_York node --test tests/*.test.ts",
+    "lint": "eslint .",
+    "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test 'tests/unit/**/*.test.ts'",
+    "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.mjs",
+    "prepare": "husky",
+    "check:release-age": "node scripts/check-release-age.cjs",
     "setup": "node scripts/setup-wizard.mjs",
     "seed:admin": "node scripts/seed-admin.mjs",
-    "import:family": "node scripts/import-family.mjs",
-    "check:release-age": "node scripts/check-release-age.cjs"
+    "import:family": "node scripts/import-family.mjs"
   },
   "author": "",
   "license": "MIT",
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
+    "@hebcal/core": "^6.15.0",
+    "@hebcal/hdate": "^0.23.1",
     "@react-pdf/renderer": "^4.9.2",
     "@types/nodemailer": "^8.0.2",
-    "@upstash/ratelimit": "^2.2.3",
+    "@types/papaparse": "^5.5.1",
+    "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.41.0",
-    "firebase": "^12.19.0",
+    "@vercel/oidc": "^6.0.0",
+    "firebase": "^13.5.0",
     "firebase-admin": "^14.5.1",
-    "next": "^16.4.6",
-    "nodemailer": "^10.6.1",
+    "google-auth-library": "^11.4.0",
+    "leaflet": "^1.9.4",
+    "next": "^16.5.1",
+    "nodemailer": "^10.6.6",
+    "papaparse": "^5.7.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/leaflet": "^1.9.22",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "dotenv": "^18.0.10",
     "eslint": "^10.16.0",
-    "eslint-config-next": "^16.4.6",
+    "eslint-config-next": "^16.5.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.2",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "postcss": "$postcss",
     "@tootallnate/once": "^3.0.1",
     "picomatch": "^4.0.4",
     "uuid": "^11.1.1",
+    "jwks-rsa": "^3.2.0",
     "@firebase/firestore": {
       "@grpc/grpc-js": "^1.14.5"
     },
     "glob": "^14.0.6",
+    "minimatch@^9": "^11.0.9",
     "minimatch@^10": "^11.0.9"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx}": "eslint --fix"
   }
 }

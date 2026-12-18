@@ -5,6 +5,26 @@
  */
 
 import { auth } from './firebase/config';
+import { SESSION_EXPIRED_CODE } from './auth/session-policy';
+import { scopedKey } from '@/family.config';
+
+/**
+ * Fired on `window` when an API route answers that the server has ended this
+ * session (idle too long, past the absolute limit, or signed out elsewhere).
+ * AuthContext listens and signs the browser out.
+ */
+export const SESSION_EXPIRED_EVENT = scopedKey('session-expired', ':');
+
+/** True when a response is the server's "session ended" 401. Does not consume the body. */
+export async function isSessionExpiredResponse(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  try {
+    const body: unknown = await response.clone().json();
+    return typeof body === 'object' && body !== null && (body as { code?: unknown }).code === SESSION_EXPIRED_CODE;
+  } catch {
+    return false;
+  }
+}
 
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -70,7 +90,18 @@ export async function authFetch(
   // Add CSRF token for state-changing requests
   const method = (options.method || 'GET').toUpperCase();
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-    const csrfToken = getCsrfTokenFromCookie();
+    let csrfToken = getCsrfTokenFromCookie();
+    if (!csrfToken) {
+      // The cookie lasts an hour and used to be fetched only at sign-in, so
+      // after an hour in one tab every save failed until a reload. Get a
+      // new one (GET /api/csrf sets the cookie) and carry on.
+      try {
+        await fetch('/api/csrf', { headers: { Authorization: `Bearer ${token}` } });
+      } catch {
+        // Fall through: the request below is refused with the usual message.
+      }
+      csrfToken = getCsrfTokenFromCookie();
+    }
     if (csrfToken) {
       headers.set('X-CSRF-Token', csrfToken);
     } else {
@@ -78,10 +109,16 @@ export async function authFetch(
     }
   }
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...options,
     headers,
   });
+
+  if (typeof window !== 'undefined' && (await isSessionExpiredResponse(response))) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+
+  return response;
 }
 
 /**

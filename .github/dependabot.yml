@@ -5,21 +5,44 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # Supply-chain delay: don't propose a release until it has been public for
+    # a few days (a week for majors), so a hijacked/yanked publish is usually
+    # caught upstream first. Security updates are not delayed by cooldown.
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    ignore:
+      # TypeScript 7: typescript-eslint (via eslint-config-next) supports only
+      # TS < 6.1, so eslint and the lint-staged hook crash on 7. Drop this once
+      # typescript-eslint/typescript-eslint#10940 ships TS 7 support.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Firebase 13 makes every page answer 500 ("Component auth has not been
+      # registered yet" while rendering on the server; see
+      # scripts/check-one-firebase.mjs). Take 13 only with a fix tested against
+      # a deployed preview.
+      - dependency-name: "firebase"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         patterns:
           - "*"
+        # 0.x dependencies get their own PRs: a 0.y minor bump is breaking under
+        # semver, so the auto-merge workflow holds it, and inside this group
+        # it would hold back every other update with it.
+        exclude-patterns:
+          - "@hebcal/hdate"
         update-types:
           - "minor"
           - "patch"
+
+  # Actions are pinned by commit SHA in every workflow; this keeps the pins
+  # (and their "# vX.Y.Z" comments) current. These PRs are never auto-merged:
+  # dependabot-auto-merge.yml holds anything that is not in package-lock.json.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-    # Keeps the commit-pinned actions current. A new release waits 3 days first.
+    open-pull-requests-limit: 5
     cooldown:
-      default-days: 3
-    groups:
-      actions:
-        patterns:
-          - "*"
+      default-days: 7
