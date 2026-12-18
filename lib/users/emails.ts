@@ -50,6 +50,25 @@ export function normalizeUserEmails(body: Record<string, unknown>): UserEmailsRe
   return { ok: true, emails };
 }
 
+/**
+ * The first of these addresses that is on another member's record, in any of
+ * its email fields, or null. An address on two records would sign its owner
+ * in as whichever is found first.
+ */
+export async function addressTaken(
+  addresses: Iterable<string | undefined>,
+  holders: (field: UserEmailField, address: string) => Promise<{ id: string }[]>,
+  exceptId?: string
+): Promise<string | null> {
+  for (const address of new Set(addresses)) {
+    if (!address) continue;
+    for (const field of USER_EMAIL_FIELDS) {
+      if ((await holders(field, address)).some(({ id }) => id !== exceptId)) return address;
+    }
+  }
+  return null;
+}
+
 export interface EmailFix {
   id: string;
   field: UserEmailField;

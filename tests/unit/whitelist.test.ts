@@ -4,6 +4,7 @@ import {
   createCheckWhitelistHandler,
   findOwnRecord,
   firestoreWhitelistLookup,
+  linkedToAnother,
   withQuotaRetry,
   type DecodedToken,
   type WhitelistLookup,
@@ -235,4 +236,22 @@ test('withQuotaRetry retries quota errors only', async () => {
     throw new Error('permission denied');
   }, 3, 1, noSleep), /permission denied/);
   assert.equal(m, 1);
+});
+
+test('a verified account is not let in as a member whose record is linked to another account', async () => {
+  const linked: WhitelistRecord = {
+    id: 'rec-bea',
+    data: { firstName: 'Bea', lastName: 'Example', role: 'admin', email: 'bea@example.com', email2: 'bea@old-job.example', authUid: 'uid-bea' },
+  };
+  const { handler } = handlerWith(
+    { [TOKEN]: { uid: 'uid-other', email: 'bea@old-job.example', email_verified: true } },
+    [linked]
+  );
+  const body = (await (await handler(post({}, TOKEN))).json()) as Record<string, unknown>;
+  assert.equal(body.allowed, false);
+  assert.equal(body.user, undefined);
+
+  assert.equal(linkedToAnother(linked, 'uid-other'), true);
+  assert.equal(linkedToAnother(linked, 'uid-bea'), false);
+  assert.equal(linkedToAnother(ADMIN, 'uid-other'), false, 'a record nobody has linked yet');
 });
