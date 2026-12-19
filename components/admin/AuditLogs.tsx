@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { authFetch } from '@/lib/api-client';
+import { mailingAuditLabel } from '@/lib/users/mailing-change';
 
 interface AuditLogEntry {
   id?: string;
@@ -36,6 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
   'biography.generate': 'Biographies Generated',
   'relationship.fix': 'Relationships Fixed',
   'user.role_change': 'Role Changed',
+  'user.mailing_change': "Member's Monthly Email",
   'user.sessions_revoked': 'Sessions Revoked',
   'user.unlink_account': 'Sign-in Unlinked',
   'user.relink_account': 'Sign-in Relinked',
@@ -176,7 +178,7 @@ export default function AuditLogs() {
                       </td>
                       <td className="px-4 py-3 font-medium whitespace-nowrap">
                         <span className={ACTION_COLORS[log.action] || 'text-text'}>
-                          {ACTION_LABELS[log.action] || log.action}
+                          {(log.action === 'user.mailing_change' && mailingAuditLabel(log.details)) || ACTION_LABELS[log.action] || log.action}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-text/70 max-w-[180px] truncate">

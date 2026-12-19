@@ -87,9 +87,10 @@ test('the address is replaced whole, and emptying every part removes it', () => 
   assert.match(errors({ member: { address: { lat: '1' } } })[0], /Address "lat" can't be changed here/);
 });
 
-test('the monthly email can be turned off and on; a missing setting counts as on', () => {
+test('the monthly email can be turned off and on; a missing setting counts as off, as the mailer counts it', () => {
   assert.deepEqual(plan({ account: { mailingList: false } }).account, { mailingList: false });
-  assert.deepEqual(plan({ account: { mailingList: true } }, { member, account: {} }).account, {});
+  assert.deepEqual(plan({ account: { mailingList: true } }, { member, account: {} }).account, { mailingList: true });
+  assert.deepEqual(plan({ account: { mailingList: false } }, { member, account: {} }).account, {});
   assert.match(errors({ account: { mailingList: 'no' } })[0], /on or off/);
 });
 

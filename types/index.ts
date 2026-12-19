@@ -103,6 +103,9 @@ export interface User {
   notes?: string;
   role: 'admin' | 'user';
   mailingList: boolean;
+  // When the monthly-email switch last changed, and whether the member or an admin changed it
+  mailingListChangedAt?: string;
+  mailingListChangedBy?: 'self' | 'admin';
   createdAt: string;
   createdBy: string;
   // Link to family member profile (optional)

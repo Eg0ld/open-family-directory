@@ -6,13 +6,14 @@
  * fields that changed, counts, and a role change's before and after. It
  * never holds the values (names, addresses, phone numbers, dates,
  * passwords), so reading the log, or leaking it, discloses nothing the
- * action itself did not.
+ * action itself did not. Two records keep a before and after: a role change
+ * and the monthly-email switch (lib/users/mailing-change.ts).
  *
  * Pure, so tests/unit can run it.
  */
 
 /** Keys whose mere presence is not worth recording (bookkeeping, identifiers). */
-const NOT_A_CHANGE = new Set(['userId', 'memberId', 'id', 'updatedAt', 'updatedBy', 'createdAt', 'createdBy']);
+const NOT_A_CHANGE = new Set(['userId', 'memberId', 'id', 'updatedAt', 'updatedBy', 'createdAt', 'createdBy', 'mailingListChangedAt', 'mailingListChangedBy']);
 
 /**
  * The names of the fields a request set, sorted. Values are dropped.
