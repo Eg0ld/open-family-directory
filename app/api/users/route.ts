@@ -10,6 +10,7 @@ import { refreshMembersGeo } from '@/lib/geo/server';
 import { revokeAccountSessions } from '@/lib/auth/session-store';
 import { auditAction } from '@/lib/audit-log';
 import { changedFieldNames, roleChange, roleOf } from '@/lib/audit-details';
+import { mailingChange, mailingStamp } from '@/lib/users/mailing-change';
 import { USER_EMAIL_FIELDS, addressTaken, normalizeUserEmails, type UserEmailField } from '@/lib/users/emails';
 import { normalizeEmail } from '@/lib/auth/whitelist';
 import { USER_NOTES_COLLECTION, notesText, withNotes } from '@/lib/users/notes';
@@ -251,6 +252,8 @@ export async function PUT(request: NextRequest) {
     if (notes !== undefined) updateData.notes = FieldValue.delete();
     if (role !== undefined) updateData.role = role;
     if (mailingList !== undefined) updateData.mailingList = mailingList;
+    const mailing = mailingChange(userDoc.data()?.mailingList, mailingList);
+    if (mailing) Object.assign(updateData, mailingStamp('admin', updateData.updatedAt as string));
     if (familyMemberId !== undefined) updateData.familyMemberId = familyMemberId;
 
     // Handle address - reconstruct the whole address object
@@ -282,6 +285,14 @@ export async function PUT(request: NextRequest) {
       targetType: 'user',
       details: { fields: changedFieldNames(updateData) },
     });
+    // The monthly-email switch gets its own record too: who turned it on or off.
+    if (mailing) {
+      await auditAction(request, actor, 'user.mailing_change', {
+        targetId: userId,
+        targetType: 'user',
+        details: { ...mailing, self: false },
+      });
+    }
     // A role change gets its own record, with before and after: it is the
     // one edit that changes what an account can do.
     const roleChanged = roleChange(userDoc.data()?.role, role);

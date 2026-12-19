@@ -13,6 +13,7 @@
  */
 
 import type { FamilyMember, User } from '../../types/index.ts';
+import { mailingOn } from './mailing-change.ts';
 
 /** The family-record fields a member may change, with their longest allowed length. */
 export const SELF_MEMBER_TEXT_FIELDS = {
@@ -236,7 +237,7 @@ export function planSelfEdit(
       }
       if ('mailingList' in account) {
         if (typeof account.mailingList !== 'boolean') errors.push('The monthly email setting must be on or off.');
-        else if (account.mailingList !== (current.account.mailingList !== false)) {
+        else if (account.mailingList !== mailingOn(current.account.mailingList)) {
           plan.account.mailingList = account.mailingList;
         }
       }

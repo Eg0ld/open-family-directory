@@ -6,6 +6,7 @@ import MemberCombobox from '@/components/ui/MemberCombobox';
 import AccountLinkModal from '@/components/admin/AccountLinkModal';
 import type { User, FamilyMember } from '@/types';
 import { deathDateLabel, deceasedMatchFor, type DeceasedMatch } from '@/lib/admin/deceasedAccounts';
+import { mailingNote } from '@/lib/users/mailing-change';
 
 export default function UserManagement() {
   const [users, setUsers] = useState<User[]>([]);
@@ -404,6 +405,9 @@ export default function UserManagement() {
                       >
                         {user.mailingList ? 'On Mailing List' : 'Not on List'}
                       </button>
+                      {mailingNote(user) && (
+                        <span className="text-xs font-ui text-text/60">{mailingNote(user)}</span>
+                      )}
                       {deceasedByUser.has(user.id) && (
                         <span
                           className="px-2 py-0.5 rounded-full text-xs font-ui font-semibold bg-gray-700 text-white"

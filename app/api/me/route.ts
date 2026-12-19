@@ -8,6 +8,7 @@ import { auditAction } from '@/lib/audit-log';
 import { markFamilyChanged } from '@/lib/family-cache';
 import { refreshMemberGeo } from '@/lib/geo/server';
 import { isEmptyPlan, planSelfEdit, selfContactView, SELF_MEMBER_TEXT_FIELDS } from '@/lib/users/self-edit';
+import { mailingChange, mailingOn, mailingStamp } from '@/lib/users/mailing-change';
 import type { FamilyMember, User } from '@/types';
 
 export const runtime = 'nodejs';
@@ -54,7 +55,7 @@ function view(account: Partial<User>, memberId: string | null, member: Partial<F
       firstName: account.firstName ?? '',
       lastName: account.lastName ?? '',
       email: account.email ?? '',
-      mailingList: account.mailingList !== false,
+      mailingList: mailingOn(account.mailingList),
     },
     member:
       member && memberId
@@ -125,16 +126,18 @@ export async function PUT(request: NextRequest) {
       });
     }
 
-    if ('mailingList' in plan.account) {
+    const mailing = mailingChange(account.mailingList, plan.account.mailingList);
+    if (mailing) {
       await adminDb.collection('users').doc(auth.whitelistId).update({
         mailingList: plan.account.mailingList,
+        ...mailingStamp('self', now),
         updatedAt: now,
         updatedBy: auth.userId,
       });
-      await auditAction(request, { userId: auth.userId, email: auth.email }, 'user.update', {
+      await auditAction(request, { userId: auth.userId, email: auth.email }, 'user.mailing_change', {
         targetId: auth.whitelistId,
         targetType: 'user',
-        details: { fields: ['mailingList'], self: true },
+        details: { ...mailing, self: true },
       });
     }
 

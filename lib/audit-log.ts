@@ -13,6 +13,7 @@ export type AuditAction =
   | 'user.delete'
   | 'user.bulk_import'
   | 'user.role_change'
+  | 'user.mailing_change'
   | 'user.sessions_revoked'
   // users/{id}.authUid changed by an admin (lib/auth/account-link.ts)
   | 'user.unlink_account'
