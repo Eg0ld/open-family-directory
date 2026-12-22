@@ -1,0 +1,24 @@
+# ZAP Scan Rules Configuration
+# Format: rule_id	action	name
+# Actions: IGNORE, WARN, FAIL
+#
+# These rules suppress known false positives or accepted risks for Next.js apps
+
+# CSP warnings - Next.js requires unsafe-inline and unsafe-eval
+10055	WARN	CSP: Wildcard Directive
+10055	WARN	CSP: script-src unsafe-inline
+10055	WARN	CSP: script-src unsafe-eval
+10055	WARN	CSP: style-src unsafe-inline
+10055	WARN	CSP: Failure to Define Directive with No Fallback
+
+# Cross-Origin-Embedder-Policy - Not required for this application
+90004	WARN	Cross-Origin-Embedder-Policy Header Missing or Invalid
+
+# SRI - Not practical for dynamically loaded Firebase/Google SDKs
+90003	WARN	Sub Resource Integrity Attribute Missing
+
+# Informational items
+10027	IGNORE	Information Disclosure - Suspicious Comments
+10109	IGNORE	Modern Web Application
+10049	IGNORE	Non-Storable Content
+10049	IGNORE	Storable and Cacheable Content

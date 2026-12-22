@@ -1,0 +1,93 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Crimson+Text:wght@400;600;700&family=Source+Sans+Pro:wght@300;400;600;700&family=Raleway:wght@400;500;600;700&family=Open+Sans:wght@400;500;600;700&family=Lato:wght@400;700&family=Roboto:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --color-primary: #d77a69;
+  --color-secondary: #daa520;
+  --color-accent: #bfa674;
+  --color-text: #3c2b1f;
+
+  --font-display: var(--font-playfair), serif;
+  --font-body: var(--font-crimson), serif;
+  --font-ui: var(--font-source), sans-serif;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+@utility btn-primary {
+  @apply px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 transition-all duration-200 font-ui font-semibold shadow-md hover:shadow-lg;
+}
+
+@utility btn-secondary {
+  @apply px-6 py-3 bg-secondary text-white rounded-lg hover:bg-secondary/90 transition-all duration-200 font-ui font-semibold shadow-md hover:shadow-lg;
+}
+
+@utility btn-outline {
+  @apply px-6 py-3 border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition-all duration-200 font-ui font-semibold;
+}
+
+@utility card {
+  @apply bg-white rounded-xl shadow-lg p-6 border border-accent/20;
+}
+
+@utility input {
+  @apply w-full px-4 py-3 border-2 border-accent/30 rounded-lg focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 transition-all font-ui;
+}
+
+@utility modal-overlay {
+  @apply fixed inset-0 bg-black/50 flex items-center justify-center z-50 backdrop-blur-xs;
+}
+
+@utility modal-content {
+  @apply bg-white rounded-2xl shadow-2xl max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto;
+}
+
+@utility heritage-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23BFA674' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
+@layer utilities {
+  :root {
+    --font-playfair: 'Playfair Display', serif;
+    --font-crimson: 'Crimson Text', serif;
+    --font-source: 'Source Sans Pro', sans-serif;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-linear-to-br from-amber-50 via-stone-50 to-orange-50 text-text font-body;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display;
+  }
+
+  h1 {
+    @apply text-4xl md:text-5xl font-bold tracking-tight;
+  }
+
+  h2 {
+    @apply text-3xl md:text-4xl font-semibold;
+  }
+
+  h3 {
+    @apply text-2xl md:text-3xl font-semibold;
+  }
+}

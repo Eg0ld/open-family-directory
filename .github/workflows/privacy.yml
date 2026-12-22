@@ -1,0 +1,30 @@
+name: privacy
+
+# What this push or pull request adds, checked against the repo's PRIVACY_HASHES secret (hashed values only; the
+# repo holds none). Findings name a label and a place, never the text. A fork's pull request gets no secrets and
+# is not checked here.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check what this change adds
+        env:
+          PRIVACY_HASHES: ${{ secrets.PRIVACY_HASHES }}
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: python3 .github/privacy-check.py --range "$RANGE"

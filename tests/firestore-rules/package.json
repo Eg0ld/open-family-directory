@@ -1,0 +1,30 @@
+{
+  "name": "open-family-directory-firestore-rules-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Emulator unit tests for ../../firestore.rules. Kept out of the app's package.json so the Vercel build and the npm audit gate never see firebase-tools.",
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --config firebase.json --only firestore --project demo-open-family-directory \"node --test rules.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^16.0.1"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "^1.14.5"
+    },
+    "@google-cloud/pubsub": {
+      "@opentelemetry/core": "^2.8.0"
+    },
+    "gaxios": {
+      "uuid": "^11.1.1"
+    },
+    "basic-ftp": "^6.2.6",
+    "glob": "14.0.2",
+    "minimatch@^9": "11.0.1",
+    "minimatch@^10": "11.0.1"
+  }
+}

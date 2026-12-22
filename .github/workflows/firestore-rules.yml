@@ -1,0 +1,46 @@
+name: Firestore rules
+
+# Runs the emulator unit tests in tests/firestore-rules against firestore.rules.
+# Uses the emulator-only project id demo-open-family-directory, needs no secrets, and
+# cannot reach the real Firebase project. Passing here does NOT deploy
+# anything: rules go live only via an explicit
+#   npx firebase-tools deploy --only firestore:rules --project <your-firebase-project-id>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - 'tests/firestore-rules/**'
+      - '.github/workflows/firestore-rules.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - 'tests/firestore-rules/**'
+      - '.github/workflows/firestore-rules.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests/firestore-rules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/firestore-rules/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
