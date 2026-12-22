@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@hebcal/core": "^6.15.0",
-    "@hebcal/hdate": "^0.23.1",
+    "@hebcal/hdate": "^0.23.3",
     "@react-pdf/renderer": "^4.9.2",
     "@types/nodemailer": "^8.0.2",
     "@types/papaparse": "^5.5.1",
