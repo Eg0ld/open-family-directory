@@ -14,6 +14,13 @@ import { mailingChange, mailingStamp } from '@/lib/users/mailing-change';
 import { USER_EMAIL_FIELDS, addressTaken, normalizeUserEmails, type UserEmailField } from '@/lib/users/emails';
 import { normalizeEmail } from '@/lib/auth/whitelist';
 import { USER_NOTES_COLLECTION, notesText, withNotes } from '@/lib/users/notes';
+import { deleteRefusal, isRole, roleChangeRefusal } from '@/lib/admin-guard';
+
+/** How many users records are admins (lib/admin-guard.ts). */
+async function countAdmins(): Promise<number> {
+  const snap = await adminDb.collection('users').where('role', '==', 'admin').count().get();
+  return snap.data().count;
+}
 
 export const runtime = 'nodejs';
 
@@ -92,6 +99,9 @@ export async function POST(request: NextRequest) {
         { error: 'Missing required fields: email, firstName, lastName' },
         { status: 400 }
       );
+    }
+    if (role !== undefined && role !== '' && !isRole(role)) {
+      return Response.json({ error: 'Role must be admin or user' }, { status: 400 });
     }
 
     // Stored lowercased and trimmed: every sign-in lookup compares that form.
@@ -225,6 +235,17 @@ export async function PUT(request: NextRequest) {
     if (!userDoc.exists) {
       return Response.json({ error: 'User not found' }, { status: 404 });
     }
+    // Never leave the directory without an admin.
+    const demoting = userDoc.data()?.role === 'admin' && role !== undefined && role !== 'admin';
+    const roleRefusal = roleChangeRefusal({
+      currentRole: userDoc.data()?.role,
+      newRole: role,
+      isSelf: userId === auth.whitelistId,
+      adminCount: demoting ? await countAdmins() : Number.POSITIVE_INFINITY,
+    });
+    if (roleRefusal) {
+      return Response.json({ error: roleRefusal }, { status: 400 });
+    }
     // Only addresses new to this record, so one that is already shared does not block every other edit.
     const had = USER_EMAIL_FIELDS.map((field) => normalizeEmail(userDoc.data()?.[field]));
     const taken = await addressTaken([email, email2, email3].filter((each) => each && !had.includes(each)), recordsWith, userId);
@@ -327,7 +348,12 @@ export async function PUT(request: NextRequest) {
     const userData = userDoc.data();
     if (userData?.authUid && email !== undefined && getApps().length > 0) {
       try {
-        await getAuth().updateUser(userData.authUid, { email });
+        // A new address is not verified just because the old one was: the
+        // account has to prove it again before the address counts on its own.
+        const account = await getAuth().getUser(userData.authUid);
+        if (normalizeEmail(account.email) !== email) {
+          await getAuth().updateUser(userData.authUid, { email, emailVerified: false });
+        }
       } catch (authError) {
         // Log but don't fail - the user can re-auth with the new email
         console.warn('Could not update email in Firebase Auth:', authError instanceof Error ? authError.message : authError);
@@ -370,6 +396,16 @@ export async function DELETE(request: NextRequest) {
     }
 
     const userData = userDoc.data();
+
+    // Never delete yourself or the last admin.
+    const refusal = deleteRefusal({
+      role: userData?.role,
+      isSelf: userId === auth.whitelistId,
+      adminCount: userData?.role === 'admin' ? await countAdmins() : Number.POSITIVE_INFINITY,
+    });
+    if (refusal) {
+      return Response.json({ error: refusal }, { status: 400 });
+    }
 
     // If user has a linked Firebase Auth account, sign it out everywhere
     // (in case the delete below fails) and delete it
