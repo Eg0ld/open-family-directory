@@ -6,6 +6,7 @@
 import { adminDb } from './firebase/admin';
 import type { QueryDocumentSnapshot, DocumentData } from 'firebase-admin/firestore';
 import { safeDetails } from './audit-details';
+import { trustedClientIp } from './request-ip';
 
 export type AuditAction =
   | 'user.create'
@@ -107,14 +108,9 @@ export function getRequestMetadata(request: Request): {
   ipAddress: string;
   userAgent: string;
 } {
-  // The platform's own header first: the left end of x-forwarded-for is
-  // whatever the client sent (same order as the rate limiter).
-  const forwarded = request.headers.get('x-forwarded-for');
-  const ipAddress =
-    request.headers.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||
-    forwarded?.split(',')[0].trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown';
+  // Same order as the rate limiter, never the client-written left end of
+  // x-forwarded-for (lib/request-ip.ts).
+  const ipAddress = trustedClientIp(request.headers) || 'unknown';
 
   const userAgent = request.headers.get('user-agent') || 'unknown';
 
