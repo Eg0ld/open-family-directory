@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Keep in step with package.json engines.node (24.x) and every other
-          # workflow. Production moved to 24 in c90c9f7 because
-          # firebase-admin/auth failed to load on Vercel's Node 22.
+          # workflow. firebase-admin/auth failed to load on Vercel's Node 22,
+          # so production runs 24.
           node-version: '24'
           cache: npm
       # Fails when this PR's package-lock.json adds a registry version
@@ -54,9 +54,9 @@ jobs:
   # redirect, an unknown address is a 404, /api/family without a token is a
   # 401, and the server logs no error. Then again with a fake Upstash failing
   # every command: the API must still answer 401/503, never 500.
-  # Nothing else here renders a page: typecheck and the unit tests stayed
-  # green from 10-24 to 10-27 2026 while every page answered 500 (Firebase 13
-  # broke the server render). The Firebase values are placeholders: the SDK
+  # Nothing else here renders a page, and typecheck and the unit tests once
+  # stayed green for three days while every page answered 500 (a Firebase
+  # major update broke the server render). The Firebase values are placeholders: the SDK
   # only needs them present to start, this build is never deployed, and with
   # no secrets the job runs on Dependabot's PRs too. They are needed at BUILD
   # time only: the build inlines them into the browser bundle and proxy.ts
@@ -71,7 +71,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      # The 10-24 outage's cause, named before anything is built: the firebase
+      # That outage's cause, checked before anything is built: the firebase
       # client split across two copies of @firebase/app (each package
       # registers with one and looks in the other). Reads package-lock.json.
       - name: One @firebase/app in the firebase client

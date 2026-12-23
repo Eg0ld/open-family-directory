@@ -240,7 +240,7 @@ panel says so before and after:
   record to it again at its next sign-in. Remove the address from the member,
   or delete the account.
 - It is an unverified account holding the member's address, which is what a
-  pre-#96 takeover looks like. Signing in with it makes the app mail that
+  takeover looked like before link-account required a verified address. Signing in with it makes the app mail that
   address a verification link; if the member opens it, the account is
   verified and links itself again. And Firebase keeps one account per
   address, so while it exists the member cannot sign up with that address.

@@ -25,7 +25,7 @@ test('cleanBurial keeps known string fields, trims, caps and drops the rest', ()
 });
 
 test('looksLikeCemetery recognises burial grounds but not towns', () => {
-  for (const s of ['Mount Hebron Cemetery', 'Beth David Cemetary', 'King Solomon Memorial Park', 'Har HaMenuchot', 'Jüdischer Friedhof', 'Beth Olam']) {
+  for (const s of ['Mount Hebron Cemetery', 'Cedar Grove Cemetary', 'King Solomon Memorial Park', 'Har HaMenuchot', 'Jüdischer Friedhof', 'Beth Olam']) {
     assert.equal(looksLikeCemetery(s), true, s);
   }
   for (const s of ['Queens', 'Mount Vernon', 'Jerusalem', 'Highland Park']) {
@@ -40,7 +40,7 @@ test('parseLegacyBurialPlace: cemetery + city, region, country', () => {
 });
 
 test('parseLegacyBurialPlace: two parts are city + region for a code, city + country otherwise', () => {
-  assert.deepEqual(parseLegacyBurialPlace('Beth David Cemetery, Elmont, NY'), { cemetery: 'Beth David Cemetery', city: 'Elmont', region: 'NY' });
+  assert.deepEqual(parseLegacyBurialPlace('Cedar Grove Cemetery, Springfield, NY'), { cemetery: 'Cedar Grove Cemetery', city: 'Springfield', region: 'NY' });
   assert.deepEqual(parseLegacyBurialPlace('Har HaMenuchot, Jerusalem, Israel'), {
     cemetery: 'Har HaMenuchot', city: 'Jerusalem', country: 'Israel',
   });
@@ -84,7 +84,7 @@ test('burialMatchesText compares seed text with structured or legacy data', () =
   const text = 'Mount Hebron Cemetery, Queens, NY';
   assert.equal(burialMatchesText(text, { burialPlace: text }), true);
   assert.equal(burialMatchesText(text, { burial: { cemetery: 'Mount Hebron Cemetery', city: 'Queens', region: 'NY', plot: '3' } }), true);
-  assert.equal(burialMatchesText(text, { burial: { cemetery: 'Beth David Cemetery', city: 'Elmont' } }), false);
+  assert.equal(burialMatchesText(text, { burial: { cemetery: 'Cedar Grove Cemetery', city: 'Springfield' } }), false);
   assert.equal(burialMatchesText(text, {}), false);
   assert.equal(burialMatchesText('', {}), true);
 });

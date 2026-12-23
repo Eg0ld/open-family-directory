@@ -5,7 +5,7 @@ import type { FamilyMember, GeoPin } from '../../types/index.ts';
 
 const NYC: GeoPin = { key: 'new york, ny, usa', label: 'New York, NY, USA', lat: 40.7, lng: -74 };
 const TLV: GeoPin = { key: 'tel aviv, israel', label: 'Tel Aviv, Israel', lat: 32.1, lng: 34.8 };
-const LODZ: GeoPin = { key: 'lodz, poland', label: 'Łódź, Poland', lat: 51.8, lng: 19.5 };
+const LEBA: GeoPin = { key: 'leba, poland', label: 'Łeba, Poland', lat: 54.76, lng: 17.56 };
 
 function member(id: string, extra: Partial<FamilyMember>): FamilyMember {
   return {
@@ -15,10 +15,10 @@ function member(id: string, extra: Partial<FamilyMember>): FamilyMember {
   };
 }
 
-const living = member('Avi', { birthPlace: 'Łódź, Poland', geo: { home: NYC, birth: LODZ } });
+const living = member('Avi', { birthPlace: 'Łeba, Poland', geo: { home: NYC, birth: LEBA } });
 const passed = member('Ben', { deathDate: '1990-01-01', birthPlace: 'Tel Aviv', geo: { death: NYC, birth: TLV, home: TLV } });
-const hidden = member('Cal', { hideFromMap: true, geo: { home: NYC, birth: LODZ } });
-const noGeo = member('Dan', { birthPlace: 'Lodz' });
+const hidden = member('Cal', { hideFromMap: true, geo: { home: NYC, birth: LEBA } });
+const noGeo = member('Dan', { birthPlace: 'Leba' });
 const all = [living, passed, hidden, noGeo];
 
 const F = (f: Partial<MapFilters>): MapFilters => ({ living: false, passed: false, born: false, bornIn: '', ...f });
@@ -42,11 +42,11 @@ test('hidden members never appear, whatever the filters', () => {
 });
 
 test('born-in narrows every layer by birthplace, ignoring case and accents', () => {
-  assert.equal(matchesBornIn('Łódź, Poland', 'lodz'), true);
-  assert.equal(matchesBornIn('Tel Aviv', 'LODZ'), false);
+  assert.equal(matchesBornIn('Łeba, Poland', 'leba'), true);
+  assert.equal(matchesBornIn('Tel Aviv', 'LEBA'), false);
   assert.equal(matchesBornIn(undefined, ''), true);
   assert.equal(matchesBornIn(undefined, 'x'), false);
-  assert.deepEqual(ids(selectPins(all, F({ living: true, passed: true, born: true, bornIn: 'Lodz' }))), ['Avi:home', 'Avi:birth']);
+  assert.deepEqual(ids(selectPins(all, F({ living: true, passed: true, born: true, bornIn: 'Leba' }))), ['Avi:home', 'Avi:birth']);
 });
 
 test('groupPins puts everyone in one city on one marker, sorted', () => {
