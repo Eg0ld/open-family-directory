@@ -182,8 +182,8 @@ export default function FamilyMemberManagement() {
               const age = calculateAge(member.birthDate, member.deathDate);
               return (
                 <div key={member.id} className="bg-amber-50 border border-accent/30 rounded-lg p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-3 mb-2">
                         <h3 className="font-ui font-semibold text-lg">
                           {member.firstName} {member.middleName && `${member.middleName} `}{member.lastName}
@@ -224,7 +224,7 @@ export default function FamilyMemberManagement() {
                         )}
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button
                         onClick={() => openEditModal(member)}
                         className="px-4 py-2 bg-white border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition-all font-ui font-semibold"

@@ -371,8 +371,8 @@ export default function UserManagement() {
             )}
             {filteredUsers.map((user) => (
               <div key={user.id} className="bg-amber-50 border border-accent/30 rounded-lg p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-2">
                       <h3 className="font-ui font-semibold text-lg">
                         {user.firstName} {user.middleName && `${user.middleName} `}{user.lastName}
@@ -440,7 +440,7 @@ export default function UserManagement() {
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => setLinkUser(user)}
                       className="px-4 py-2 bg-white border-2 border-accent text-text rounded-lg hover:bg-accent/20 transition-all font-ui font-semibold"

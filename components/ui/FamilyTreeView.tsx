@@ -14,6 +14,8 @@ import { memorialLine } from '@/lib/memorial';
 import { pickRootMember } from '@/lib/family-root';
 import { effectiveBurial, formatBurialPlace, formatBurialPlot } from '@/lib/geo/burial';
 import type { TreeView } from '@/lib/screens';
+import PersonSearch from './PersonSearch';
+import { pathToMember } from '@/lib/tree-search';
 
 // Map of family member ID to linked user profile
 // Leaflet needs `window`, and the tree should not pay for it: load on demand.
@@ -346,6 +348,25 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
       name: getCoupleDisplayName(node),
       generation: node.generation,
     }));
+  }
+
+  // "Find a person": open the tree to the family card they are on, bring that
+  // card into view with a short highlight, and open their card.
+  function findPerson(member: FamilyMember) {
+    const path = pathToMember(rootNode, member.id);
+    if (path && viewMode === 'tree') {
+      setExpandedPath(path);
+      const nodeId = path[path.length - 1];
+      // After the columns render and the usual scroll to the newest column.
+      setTimeout(() => {
+        const card = containerRef.current?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(nodeId)}"]`);
+        if (!card) return;
+        card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        card.classList.add('ring-4', 'ring-primary', 'rounded-lg');
+        setTimeout(() => card.classList.remove('ring-4', 'ring-primary', 'rounded-lg'), 2500);
+      }, 400);
+    }
+    setSelectedPerson(member);
   }
 
   // Navigate to breadcrumb
@@ -959,7 +980,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
     const expandedChildId = expandedPath[columnIndex + 1];
 
     return (
-      <div key={`column-${columnIndex}`} className="flex-shrink-0 w-72 flex flex-col">
+      <div key={`column-${columnIndex}`} className="flex-shrink-0 w-[85vw] max-w-72 sm:w-72 snap-start flex flex-col">
         {/* Column header */}
         <div className="bg-gradient-to-r from-primary to-secondary text-white px-4 py-2 rounded-t-lg">
           <h3 className="font-display font-semibold text-sm">
@@ -971,9 +992,9 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
         </div>
 
         {/* Children list */}
-        <div className="flex-1 bg-white/50 backdrop-blur rounded-b-lg border border-gray-200 border-t-0 p-3 space-y-3 overflow-y-auto max-h-[calc(100vh-300px)]">
+        <div className="flex-1 bg-white/50 backdrop-blur rounded-b-lg border border-gray-200 border-t-0 p-3 space-y-3 sm:overflow-y-auto sm:max-h-[calc(100vh-300px)]">
           {parentNode.children.map(child => (
-            <div key={child.id}>
+            <div key={child.id} data-node-id={child.id}>
               {renderCoupleNode(
                 child,
                 child.id === expandedChildId,
@@ -1082,7 +1103,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
     <div className="space-y-4">
       {/* Header */}
       <div className="card">
-        <div className="flex justify-between items-start mb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-start mb-4">
           <div>
             <h2 className="text-2xl font-display mb-2">{viewMode === 'map' ? 'Family Map' : 'Family Tree'}</h2>
             <p className="text-text/70 font-ui text-sm">
@@ -1091,7 +1112,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                 : 'Click on a family to expand and view their children'}
             </p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             {isEnabled('map') && (
             <div className="inline-flex rounded-lg border border-gray-200 p-0.5 text-sm" role="group" aria-label="View">
               {(['tree', 'map'] as const).map((mode) => (
@@ -1100,7 +1121,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                   type="button"
                   onClick={() => onViewModeChange(mode)}
                   aria-pressed={viewMode === mode}
-                  className={`px-3 py-1 rounded-md transition-colors ${
+                  className={`px-4 py-2 sm:px-3 sm:py-1 rounded-md transition-colors ${
                     viewMode === mode ? 'bg-primary text-white' : 'text-text/70 hover:bg-gray-100'
                   }`}
                 >
@@ -1111,19 +1132,23 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
             )}
             <button
               onClick={() => setShowRelationshipFinder(true)}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-secondary/10 text-secondary hover:bg-secondary/20 rounded-lg transition-colors"
+              className="flex items-center gap-2 px-3 py-2.5 sm:py-1.5 text-sm bg-secondary/10 text-secondary hover:bg-secondary/20 rounded-lg transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
               Find Relationship
             </button>
-            <div className="text-right">
+            <div className="sm:text-right">
               <div className="text-sm text-text/60">
                 <strong>{members.length}</strong> family members
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="mb-3">
+          <PersonSearch members={members} onPick={findPerson} />
         </div>
 
         {/* Breadcrumb navigation */}
@@ -1134,7 +1159,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                 {index > 0 && <span className="text-text/30 mx-1">→</span>}
                 <button
                   onClick={() => navigateToBreadcrumb(index)}
-                  className={`px-2 py-1 rounded text-sm transition-colors ${
+                  className={`px-3 py-2 sm:px-2 sm:py-1 rounded text-sm transition-colors ${
                     index === breadcrumbs.length - 1
                       ? 'bg-primary text-white font-medium'
                       : 'text-text/70 hover:text-primary hover:bg-primary/10'
@@ -1160,7 +1185,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
       {/* Horizontal scrolling tree (kept mounted, hidden, while the map is shown) */}
       <div
         ref={containerRef}
-        className={viewMode === 'map' ? 'hidden' : 'overflow-x-auto pb-4'}
+        className={viewMode === 'map' ? 'hidden' : 'overflow-x-auto pb-4 snap-x snap-mandatory sm:snap-none'}
         style={{ scrollBehavior: 'smooth' }}
       >
         <div className="flex gap-6 min-w-max p-1">
@@ -1169,7 +1194,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
             <>
               {/* First Marriage (previous spouse and children) */}
               {foundingAncestralInfo.firstMarriage && (
-                <div className="flex-shrink-0 w-64">
+                <div className="flex-shrink-0 w-[85vw] max-w-64 sm:w-64 snap-start">
                   <div className="bg-gradient-to-r from-rose-600 to-rose-500 text-white px-4 py-2 rounded-t-lg">
                     <h3 className="font-display font-semibold text-sm">
                       First Marriage
@@ -1227,7 +1252,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
 
               {/* Paternal ancestors (the root member's parents) */}
               {foundingAncestralInfo.paternal && (
-                <div className="flex-shrink-0 w-64">
+                <div className="flex-shrink-0 w-[85vw] max-w-64 sm:w-64 snap-start">
                   <div className="bg-gradient-to-r from-slate-600 to-slate-500 text-white px-4 py-2 rounded-t-lg">
                     <h3 className="font-display font-semibold text-sm">
                       Paternal Line
@@ -1275,7 +1300,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
 
               {/* Maternal ancestors (the spouse's parents) */}
               {foundingAncestralInfo.maternal && rootNode.spouse && (
-                <div className="flex-shrink-0 w-64">
+                <div className="flex-shrink-0 w-[85vw] max-w-64 sm:w-64 snap-start">
                   <div className="bg-gradient-to-r from-slate-600 to-slate-500 text-white px-4 py-2 rounded-t-lg">
                     <h3 className="font-display font-semibold text-sm">
                       Maternal Line
@@ -1325,7 +1350,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
           )}
 
           {/* Root column - Founding Couple */}
-          <div className="flex-shrink-0 w-80">
+          <div className="flex-shrink-0 w-[85vw] max-w-80 sm:w-80 snap-start">
             <div className="bg-gradient-to-r from-amber-600 to-amber-500 text-white px-4 py-2 rounded-t-lg">
               <div className="flex items-center justify-between">
                 <div>
@@ -1348,7 +1373,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                 )}
               </div>
             </div>
-            <div className="bg-amber-50 rounded-b-lg border-2 border-amber-200 border-t-0 p-3">
+            <div className="bg-amber-50 rounded-b-lg border-2 border-amber-200 border-t-0 p-3" data-node-id={rootNode.id}>
               {renderFoundingCouple(
                 rootNode,
                 rootNode.children.length > 0 && expandedPath.includes(rootNode.id),

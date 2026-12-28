@@ -50,7 +50,7 @@ export default function UserMenu({ firstName, onSignOut }: { firstName: string; 
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm text-text/70 hover:text-text hover:bg-gray-100 transition-colors"
+        className="flex items-center gap-1.5 px-2 py-2.5 sm:py-1.5 rounded-md text-sm text-text/70 hover:text-text hover:bg-gray-100 transition-colors"
         data-testid="user-menu"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

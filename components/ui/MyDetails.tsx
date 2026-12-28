@@ -190,7 +190,7 @@ export default function MyDetails() {
     <form onSubmit={handleSubmit} className="max-w-2xl mx-auto space-y-6" data-testid="my-details">
       <div className="flex items-baseline justify-between gap-4 flex-wrap">
         <h2 className="text-3xl font-display text-primary">My details</h2>
-        <Link href={TREE_PATH} className="text-sm text-text/60 hover:text-primary">
+        <Link href={TREE_PATH} className="inline-block py-2 text-sm text-text/60 hover:text-primary">
           Back to the family tree
         </Link>
       </div>
@@ -265,12 +265,12 @@ export default function MyDetails() {
               ))}
             </div>
             {isEnabled('map') && (
-              <label className="flex items-center gap-3">
+              <label className="flex items-center gap-3 min-h-10">
                 <input
                   type="checkbox"
                   checked={showOnMap}
                   onChange={(e) => setShowOnMap(e.target.checked)}
-                  className="h-4 w-4"
+                  className="h-5 w-5"
                   data-testid="me-show-on-map"
                 />
                 <span>Show me on the family map (your city only, never your street)</span>
@@ -288,12 +288,12 @@ export default function MyDetails() {
           <p className="text-sm text-text/60">To sign in with a different address, ask an admin.</p>
         </div>
         {isEnabled('email') && (
-          <label className="flex items-center gap-3">
+          <label className="flex items-center gap-3 min-h-10">
             <input
               type="checkbox"
               checked={mailingList}
               onChange={(e) => setMailingList(e.target.checked)}
-              className="h-4 w-4"
+              className="h-5 w-5"
               data-testid="me-mailing-list"
             />
             <span>Send me the monthly birthday email</span>
