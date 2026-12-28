@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requireAdmin } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
 import { getRecentAuditLogs, getUserAuditLogs } from '@/lib/audit-log';
+import { queryLimit } from '@/lib/query-limit';
 
 export const runtime = 'nodejs';
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
     const limitParam = searchParams.get('limit');
-    const limit = limitParam ? Math.min(parseInt(limitParam, 10), 100) : 50;
+    const limit = queryLimit(limitParam, 50, 100);
 
     let logs;
     if (userId) {

@@ -4,6 +4,7 @@ import { requireAdmin, requireAdminWithCsrf } from '@/lib/api-auth';
 import { applyRateLimit } from '@/lib/upstash-rate-limit';
 import { auditAction } from '@/lib/audit-log';
 import { featureOff } from '@/lib/feature-gate';
+import { chunks, queryLimit } from '@/lib/query-limit';
 
 export const runtime = 'nodejs';
 
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const limit = queryLimit(searchParams.get('limit'), 50, 500);
     const type = searchParams.get('type'); // Filter by type
 
     let query = adminDb.collection('emailLogs')
@@ -121,13 +122,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     const snapshot = await query.get();
-    const batch = adminDb.batch();
-
-    snapshot.docs.forEach((doc: any) => {
-      batch.delete(doc.ref);
-    });
-
-    await batch.commit();
+    // A Firestore batch holds at most 500 writes.
+    for (const group of chunks(snapshot.docs, 400)) {
+      const batch = adminDb.batch();
+      group.forEach((doc: any) => batch.delete(doc.ref));
+      await batch.commit();
+    }
 
     await auditAction(request, { userId: auth.userId, email: auth.email }, 'email.logs_clear', {
       targetType: 'emailLog',

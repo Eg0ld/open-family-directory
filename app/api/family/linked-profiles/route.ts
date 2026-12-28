@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error fetching linked profiles:', error);
     return Response.json(
-      { error: (error instanceof Error && error.message) || 'Failed to fetch linked profiles' },
+      { error: 'Failed to fetch linked profiles' },
       { status: 500 }
     );
   }
