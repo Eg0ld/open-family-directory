@@ -28,11 +28,6 @@ rules_version = '2';
  * (demoting an admin or removing a member leaves the old claim on the token),
  * so they are not a safe basis for access decisions.
  *
- * SHARED PROJECT: the retired open-family-directory fork uses the same
- * Firebase project and the same (default) database. Its client code makes no
- * Firestore calls, so these rules do not affect it, but deploying that repo's
- * firestore.rules would REPLACE this ruleset. Deploy rules only from here.
- *
  * DEPLOY: rules are not deployed by merging. Deploy deliberately with
  *   npx firebase-tools deploy --only firestore:rules --project <your-firebase-project-id>
  */
@@ -86,9 +81,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // settings/theme, settings/emailTemplate, settings/cron (the retired
-    // fork's sender switch). Read and written only by admin API routes and
-    // scripts, so no client can switch the cron back on or edit the template.
+    // settings/theme, settings/emailTemplate and the rest. Read and written
+    // only by admin API routes and scripts, so no client can change a setting
+    // or edit the template.
     match /settings/{settingId} {
       allow read, write: if false;
     }
@@ -121,8 +116,8 @@ service cloud.firestore {
     }
 
     // ============================================================
-    // CATCH-ALL - deny anything not granted above (including the fork's
-    // `tenants` collection and any subcollection)
+    // CATCH-ALL - deny anything not granted above (including any
+    // subcollection)
     // ============================================================
     match /{document=**} {
       allow read, write: if false;

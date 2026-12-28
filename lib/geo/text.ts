@@ -3,7 +3,7 @@
  * burial.ts can both use them without importing each other in a cycle.
  */
 
-// Letters NFKD does not decompose (Łódź, Øresund, Straße).
+// Letters NFKD does not decompose (Łeba, Øresund, Straße).
 const EXTRA_FOLDS: Record<string, string> = {
   'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'đ': 'd', 'Đ': 'D', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE', 'ı': 'i',
 };

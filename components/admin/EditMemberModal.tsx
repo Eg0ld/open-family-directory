@@ -566,7 +566,7 @@ export default function EditMemberModal({ member, allMembers, onClose, onSave }:
                         value={formData.burial.notes}
                         onChange={(e) => setBurial('notes', e.target.value)}
                         rows={2}
-                        placeholder="e.g., Enter by the north gate; society plot of the Lodzer Verein"
+                        placeholder="e.g., Enter by the north gate; the society plot, row 4"
                         className="input"
                       />
                     </div>

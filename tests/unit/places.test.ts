@@ -113,7 +113,7 @@ test('sameGeo compares pins by value', () => {
 });
 
 test('normalizePlaceKey folds letters NFKD leaves alone', () => {
-  assert.equal(normalizePlaceKey(['Łódź', 'Poland']), 'lodz, poland');
+  assert.equal(normalizePlaceKey(['Łeba', 'Poland']), 'leba, poland');
   assert.equal(normalizePlaceKey(['Gießen']), 'giessen');
 });
 
@@ -128,7 +128,7 @@ test('planGeoUpdate: a burial pin comes from the cemetery town, only for those w
 });
 
 test('planGeoUpdate: a legacy burialPlace still yields a burial pin', () => {
-  const steps = planGeoUpdate({ ...base, deathDate: 'Unknown', burialPlace: 'Beth David Cemetery, Elmont, NY' });
+  const steps = planGeoUpdate({ ...base, deathDate: 'Unknown', burialPlace: 'Cedar Grove Cemetery, Springfield, NY' });
   assert.deepEqual(steps.map((s) => `${s.kind}:${s.action}`), ['burial:lookup']);
 });
 
