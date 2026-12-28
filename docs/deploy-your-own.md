@@ -3,6 +3,31 @@
 This guide puts a private directory for your family on the internet, in
 about 45 minutes, without a terminal. Everything runs in accounts you own.
 
+## Try it on your computer first
+
+You can try the directory with a made-up family before making a Firebase project. It runs on Firebase's local
+emulators, which need Java 21 or later.
+
+```bash
+npm ci
+(cd tests/firestore-rules && npm ci)    # brings the Firebase emulators
+tests/firestore-rules/node_modules/.bin/firebase emulators:start --only auth,firestore --project demo-open-family
+```
+
+In a second terminal:
+
+```bash
+export FIREBASE_ADMIN_PROJECT_ID=demo-open-family NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-open-family
+export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+export NEXT_PUBLIC_FIREBASE_EMULATORS=1 NEXT_PUBLIC_FIREBASE_API_KEY=demo-key NEXT_PUBLIC_FEATURE_GOOGLE_AUTH=0
+node scripts/seed-emulator.mjs
+npm run dev
+```
+
+Open http://localhost:3000 and sign in as `admin@example.com` or `member@example.com`, password `family-demo-1`.
+Everything stays on your computer: a project id starting with `demo-` can't reach a real Firebase project, and the
+emulator switch is ignored in a production build.
+
 ## What you need
 
 | Account | Plan | What it holds |

@@ -43,6 +43,8 @@ export interface CspOptions {
    * left out of the policy: see authFrameSource.
    */
   authDomain?: string;
+  /** Extra connect-src origins: the local emulators in development (lib/firebase/emulators.ts). */
+  emulators?: string[];
 }
 
 /** Base64 or base64url only: anything else could break out of the header. */
@@ -64,7 +66,7 @@ export function authFrameSource(authDomain: string | undefined): string | null {
   return HOSTNAME_SHAPE.test(host) ? `https://${host}` : null;
 }
 
-export function pageCsp({ nonce, dev = false, authDomain }: CspOptions): string {
+export function pageCsp({ nonce, dev = false, authDomain, emulators = [] }: CspOptions): string {
   if (!NONCE_SHAPE.test(nonce)) throw new Error('CSP nonce has an unexpected shape');
   const authFrame = authFrameSource(authDomain);
   return [
@@ -76,7 +78,7 @@ export function pageCsp({ nonce, dev = false, authDomain }: CspOptions): string 
     // member photos. tile.openstreetmap.org: family map tiles.
     "img-src 'self' data: blob: https://*.googleusercontent.com https://*.googleapis.com https://tile.openstreetmap.org",
     // Firebase Auth and Firestore from the browser.
-    "connect-src 'self' https://*.googleapis.com https://*.google.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebase.google.com",
+    `connect-src 'self' https://*.googleapis.com https://*.google.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebase.google.com${emulators.length ? ` ${emulators.join(' ')}` : ''}`,
     // The Google sign-in popup talks to the page through a hidden frame on
     // the project's own authDomain, and that host only.
     `frame-src ${authFrame ? `${authFrame} ` : ''}https://accounts.google.com`,
