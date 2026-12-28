@@ -90,6 +90,15 @@ default). Everything else on a preview is real: it reads and writes the
 database its env points at, so an admin's edits on a preview are edits to
 that data.
 
+## Trying it on your computer
+
+Only for a local try with made-up people ([deploy-your-own.md](deploy-your-own.md)), never on a deployment:
+
+| Variable | What it does |
+|---|---|
+| `NEXT_PUBLIC_FIREBASE_EMULATORS` | `1` points the browser at Firebase's local emulators. Ignored in a production build and for any project id not starting with `demo-` |
+| `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Where the server finds the emulators (`127.0.0.1:8080`, `127.0.0.1:9099`). Used only together with a `demo-` project id outside production |
+
 ## Secrets (never `NEXT_PUBLIC_`)
 
 | Variable | What it is |

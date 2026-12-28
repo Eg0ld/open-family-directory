@@ -296,7 +296,7 @@ export default function LoginForm() {
                 <button
                   type="button"
                   onClick={() => switchMode('signup')}
-                  className="text-primary hover:underline font-semibold"
+                  className="text-primary hover:underline font-semibold inline-block py-2"
                 >
                   Sign up
                 </button>
@@ -308,7 +308,7 @@ export default function LoginForm() {
               <button
                 type="button"
                 onClick={() => switchMode('signin')}
-                className="text-primary hover:underline font-semibold"
+                className="text-primary hover:underline font-semibold inline-block py-2"
               >
                 Sign in
               </button>

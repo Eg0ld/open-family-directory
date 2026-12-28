@@ -27,6 +27,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { API_CSP, makeNonce, pageCsp } from './lib/csp'
 import { isSwitchedOffScreen } from './lib/screens'
+import { emulatorOrigins, usesEmulators } from './lib/firebase/emulators'
 
 // Where a switched-off module's screen is sent: a path with no route, so Next
 // renders its own 404 page with a 404 status (lib/screens.ts isSwitchedOffScreen).
@@ -62,6 +63,7 @@ export function proxy(request: NextRequest) {
     nonce,
     dev: process.env.NODE_ENV === 'development',
     authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    emulators: usesEmulators() ? emulatorOrigins() : [],
   })
 
   const requestHeaders = new Headers(request.headers)

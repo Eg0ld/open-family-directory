@@ -122,20 +122,21 @@ export default function Dashboard({ children }: { children: React.ReactNode }) {
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-accent/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
+          <div className="flex justify-between items-center gap-3 min-h-16 py-2">
             <Link
               href={TREE_PATH}
-              className="flex items-center gap-3 hover:opacity-80 transition-opacity"
+              className="flex items-center gap-3 min-w-0 hover:opacity-80 transition-opacity"
             >
-              <h1 className="text-2xl font-display font-bold text-primary">{familyConfig.siteName}</h1>
+              <h1 className="text-lg sm:text-2xl leading-tight font-display font-bold text-primary">{familyConfig.siteName}</h1>
             </Link>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 sm:gap-4 shrink-0">
               {isEnabled('pdf') && (
               <button
                 onClick={handleDownloadPdf}
                 disabled={downloadingPdf}
-                className="flex items-center gap-1.5 text-sm text-text/60 hover:text-primary transition-colors disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-w-0 text-sm text-text/60 hover:text-primary transition-colors disabled:opacity-50"
                 title="Download Directory PDF"
+                aria-label="Download Directory PDF"
               >
                 {downloadingPdf ? (
                   <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -165,7 +166,7 @@ export default function Dashboard({ children }: { children: React.ReactNode }) {
                       }
                     });
                   }}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  className={`flex items-center gap-2 px-3 py-2.5 sm:py-1.5 rounded-md text-sm font-medium transition-colors ${
                     viewAsUser
                       ? 'bg-amber-100 text-amber-700 border border-amber-300'
                       : 'text-text/60 hover:text-text hover:bg-gray-100'
