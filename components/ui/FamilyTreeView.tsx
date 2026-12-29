@@ -1131,7 +1131,11 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
             </div>
             )}
             <button
-              onClick={() => setShowRelationshipFinder(true)}
+              onClick={() => {
+                const self = members.find(m => m.id === userData?.familyMemberId);
+                if (self && !relationshipPerson1) setRelationshipPerson1(self);
+                setShowRelationshipFinder(true);
+              }}
               className="flex items-center gap-2 px-3 py-2.5 sm:py-1.5 text-sm bg-secondary/10 text-secondary hover:bg-secondary/20 rounded-lg transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1799,7 +1803,9 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
               </div>
 
               <p className="text-sm text-text/60 mb-6">
-                Select two family members to discover how they are related.
+                {relationshipPerson1 && relationshipPerson1.id === userData?.familyMemberId
+                  ? 'It starts with you. Pick anyone to see how you are related, or change the first person to compare any two.'
+                  : 'Select two family members to discover how they are related.'}
               </p>
 
               {/* Person 1 Selection */}
@@ -1812,7 +1818,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                   }}
                   members={members}
                   placeholder="Search for a family member..."
-                  label="First Person"
+                  label={relationshipPerson1 && relationshipPerson1.id === userData?.familyMemberId ? 'First Person (you)' : 'First Person'}
                   allowCreate={false}
                 />
               </div>
@@ -1872,7 +1878,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                     </div>
                   </div>
                   <p className="text-text font-medium text-center">
-                    {calculateRelationship(relationshipPerson1, relationshipPerson2).text}
+                    {calculateRelationship(relationshipPerson1, relationshipPerson2, relationshipPerson1.id === userData?.familyMemberId).text}
                   </p>
                 </div>
               )}
@@ -1880,7 +1886,9 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
               {/* Hint when no selection */}
               {(!relationshipPerson1 || !relationshipPerson2) && (
                 <div className="text-center text-text/40 text-sm py-4">
-                  Select both people to see their relationship
+                  {relationshipPerson1 && relationshipPerson1.id === userData?.familyMemberId
+                    ? 'Pick someone to see how you are related'
+                    : 'Select both people to see their relationship'}
                 </div>
               )}
 
