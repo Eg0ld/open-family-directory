@@ -3,10 +3,11 @@
  * network) so they run under `node --test` and in scripts.
  *
  * PRIVACY: the map is city level, always. Two rules enforce it:
- *  1. Only city / region / country text is ever sent to the geocoder. Address
- *     `street` and `zip` are never read here, and any comma-separated part of
- *     a free-text place that looks like a street, a house number or a postal
- *     code is dropped before the query is built (cleanPlaceParts).
+ *  1. Only city / region / country text is ever sent to the geocoder, and for
+ *     a burial the cemetery's name, a public place (lib/geo/burial.ts).
+ *     Address `street` and `zip` are never read here, and any comma-separated
+ *     part of a free-text place that looks like a street, a house number or a
+ *     postal code is dropped before the query is built (cleanPlaceParts).
  *  2. Whatever the geocoder returns is rounded to CITY_LEVEL_DECIMALS before
  *     it is stored, so even a too-precise answer cannot become a street pin.
  */
@@ -27,8 +28,10 @@ export interface PlaceQuery {
   label: string;
   /** Structured query (from `address`): city is required. */
   structured?: { city: string; state?: string; country?: string };
-  /** Free-text query (from birthPlace / deathPlace / burial town). */
+  /** Free-text query (from birthPlace / deathPlace / burial). */
   text?: string;
+  /** Asked when this query finds nothing; the pin keeps this query's key and label. */
+  fallback?: PlaceQuery;
 }
 
 /** City-level query for a free-text place, or null if nothing usable is left. */

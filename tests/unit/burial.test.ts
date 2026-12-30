@@ -72,9 +72,14 @@ test('formatting: place and plot lines', () => {
   assert.equal(formatBurialPlace(null), '');
 });
 
-test('burialPlaceQuery is city level: never the cemetery or the plot', () => {
-  const q = burialPlaceQuery({ cemetery: 'Mount Hebron Cemetery', city: 'Queens', region: 'NY', country: 'USA', section: 'B', plot: '12' });
-  assert.deepEqual(q, { key: 'queens, ny, usa', label: 'Queens, NY, USA', text: 'Queens, NY, USA' });
+test('burialPlaceQuery asks for the cemetery in its town first, then the town; never the plot', () => {
+  const q = burialPlaceQuery({ cemetery: 'Mount Hebron Cemetery', city: 'Queens', region: 'NY', country: 'USA', section: 'B', row: '4', plot: '12' });
+  const town = { key: 'queens, ny, usa', label: 'Queens, NY, USA', text: 'Queens, NY, USA' };
+  assert.deepEqual(q, { key: 'mount hebron cemetery, queens, ny, usa', label: 'Queens, NY, USA', text: 'Mount Hebron Cemetery, Queens, NY, USA', fallback: town });
+  assert.ok(!JSON.stringify(q).includes('12') && !JSON.stringify(q).includes('Section'));
+  assert.deepEqual(burialPlaceQuery({ city: 'Queens', region: 'NY', country: 'USA' }), town, 'no cemetery: the town');
+  assert.deepEqual(burialPlaceQuery({ cemetery: '  ', city: 'Queens', region: 'NY', country: 'USA' }), town);
+  assert.deepEqual(burialPlaceQuery({ cemetery: '100 Cemetery Rd', city: 'Queens', region: 'NY', country: 'USA' }), town, 'a street-like cemetery stays out');
   assert.equal(burialPlaceQuery({ cemetery: 'Mount Hebron Cemetery' }), null);
   assert.equal(burialPlaceQuery({ city: '123 Main St' }), null);
   assert.equal(burialPlaceQuery(null), null);

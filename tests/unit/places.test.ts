@@ -117,13 +117,14 @@ test('normalizePlaceKey folds letters NFKD leaves alone', () => {
   assert.equal(normalizePlaceKey(['Gießen']), 'giessen');
 });
 
-test('planGeoUpdate: a burial pin comes from the cemetery town, only for those who passed', () => {
+test('planGeoUpdate: a burial pin comes from the cemetery, then its town, only for those who passed', () => {
   const burial = { cemetery: 'Mount Hebron Cemetery', city: 'Queens', region: 'NY', plot: '12' };
   const passed = planGeoUpdate({ ...base, deathDate: '2001-02-03', burial });
   const lookup = passed.find((s) => s.kind === 'burial');
   assert.ok(lookup && lookup.action === 'lookup');
-  assert.equal(lookup.query.key, 'queens, ny');
+  assert.equal(lookup.query.key, 'mount hebron cemetery, queens, ny');
   assert.equal(lookup.query.label, 'Queens, NY');
+  assert.equal(lookup.query.fallback?.key, 'queens, ny');
   assert.deepEqual(planGeoUpdate({ ...base, burial }), []);
 });
 
