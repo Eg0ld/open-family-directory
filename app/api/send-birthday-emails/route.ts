@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { Resolver } from 'node:dns/promises';
 import { adminDb } from '@/lib/firebase/admin';
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { sendEmail } from '@/lib/email/smtp';
@@ -12,6 +13,7 @@ import { defaultFromName, isEnabled } from '@/family.config';
 import { deliverToAll, monthKey, runStatus, type DeliveryCounts } from '@/lib/email/delivery';
 import { firestoreLedger, startSendLog } from '@/lib/email/deliveryStore';
 import { mailingListRecipients } from '@/lib/email/recipients';
+import { splitDeadAddresses, type DeadAddress } from '@/lib/email/deadAddresses';
 import { sendGate } from '@/lib/email/sendConfirm';
 import { sendRunReport, type RunReport } from '@/lib/email/runReport';
 import { findNotReached } from '@/lib/email/bounces';
@@ -158,16 +160,27 @@ export async function POST(request: NextRequest) {
     // the first email, so a run that never finishes still leaves both.
     const key = monthKey(yahrzeitYear, month);
     const runId = `manual-${Date.now()}`;
+
+    // An address whose domain takes no mail is left out and named in the
+    // report (lib/email/deadAddresses.ts); everyone else is sent to.
+    const resolver = new Resolver({ timeout: 2500, tries: 1 });
+    let dead: DeadAddress[] = [];
+    let sendTo = recipients;
+    try {
+      ({ live: sendTo, dead } = await splitDeadAddresses(resolver, recipients));
+    } finally {
+      resolver.cancel();
+    }
     const actor = { userId: auth?.userId, email: auth?.email };
     await auditAction(request, actor, 'email.send', {
       targetType: 'email',
-      details: { phase: 'started', month, deliveryKey: key, recipients: recipients.length },
+      details: { phase: 'started', month, deliveryKey: key, recipients: sendTo.length, notSentDeadAddress: dead.length },
     });
     const log = await startSendLog(adminDb, {
       type: 'manual',
       subject,
-      recipients: recipients.map((r) => r.email ?? ''),
-      recipientCount: recipients.length,
+      recipients: sendTo.map((r) => r.email ?? ''),
+      recipientCount: sendTo.length,
       sentBy: auth?.userId || 'unknown',
       sentByEmail: auth?.email || 'unknown',
       month,
@@ -188,7 +201,7 @@ export async function POST(request: NextRequest) {
           }
         };
 
-        emit({ total: recipients.length, sent: 0, failed: 0, skipped: 0, current: 'Starting...', status: 'sending' });
+        emit({ total: sendTo.length, sent: 0, failed: 0, skipped: 0, current: 'Starting...', status: 'sending' });
 
         // The report to the admins (lib/email/runReport.ts): after the run, and
         // never an error. If the run throws part-way it reports the counts so far.
@@ -197,14 +210,15 @@ export async function POST(request: NextRequest) {
             { db: adminDb, send: (message) => sendEmail({ ...message, config: smtpConfig }) },
             {
               via: 'manual', month, year: yahrzeitYear, counts: c, withoutEmail, finished,
-              bounces: await findNotReached(sesAccess(process.env), recipients),
+              bounces: await findNotReached(sesAccess(process.env), sendTo),
+              deadAddresses: dead,
             }
           );
-        let soFar: DeliveryCounts = { total: recipients.length, sent: 0, failed: 0, skipped: 0, errors: [] };
+        let soFar: DeliveryCounts = { total: sendTo.length, sent: 0, failed: 0, skipped: 0, errors: [] };
         let counts: DeliveryCounts;
         try {
           counts = await deliverToAll({
-            recipients,
+            recipients: sendTo,
             ledger: firestoreLedger(adminDb, key, 'manual', runId),
             send: (recipient) => sendEmail({ to: recipient.email, subject, html: htmlContent, config: smtpConfig }).then(() => {}),
             label: (recipient) => `${recipient.firstName} ${recipient.lastName}`,
@@ -242,7 +256,8 @@ export async function POST(request: NextRequest) {
             phase: 'finished',
             month,
             deliveryKey: key,
-            recipients: recipients.length,
+            recipients: sendTo.length,
+            notSentDeadAddress: dead.length,
             sent: counts.sent,
             failed: counts.failed,
             skipped: counts.skipped,

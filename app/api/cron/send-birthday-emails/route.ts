@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { Resolver } from 'node:dns/promises';
 import { adminDb } from '@/lib/firebase/admin';
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { sendEmail } from '@/lib/email/smtp';
@@ -17,6 +18,7 @@ import { mailConfigFromEnv, mailReady } from '@/lib/email/config';
 import { sesAccess } from '@/lib/email/sesRole';
 import { isVercelPreview } from '@/lib/vercel-preview';
 import { mailingListRecipients } from '@/lib/email/recipients';
+import { splitDeadAddresses, type DeadAddress } from '@/lib/email/deadAddresses';
 import { sendBounceReport, sendRunReport, type RunReport } from '@/lib/email/runReport';
 import type { FamilyMember, BirthdayInfo, SMTPConfig } from '@/types';
 import { parseLocalDate, ageOnNextBirthday } from '@/lib/dates';
@@ -243,6 +245,18 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // An address whose domain takes no mail is left out and named in the
+    // report (lib/email/deadAddresses.ts); everyone else is sent to.
+    const resolver = new Resolver({ timeout: 2500, tries: 1 });
+    let dead: DeadAddress[] = [];
+    let sendTo = recipients;
+    try {
+      ({ live: sendTo, dead } = await splitDeadAddresses(resolver, recipients));
+    } finally {
+      resolver.cancel();
+    }
+    if (dead.length) console.log(`Birthday emails: ${dead.length} left out, their address can't receive mail`);
+
     // Each recipient is claimed in the month's delivery ledger before their
     // email goes and settled after (lib/email/delivery.ts), and the log entry
     // exists before the first email, so a run cut short leaves a record and
@@ -251,8 +265,8 @@ export async function GET(request: NextRequest) {
     const log = await startSendLog(adminDb, {
       type: 'cron',
       subject,
-      recipients: recipients.map((r) => r.email ?? ''),
-      recipientCount: recipients.length,
+      recipients: sendTo.map((r) => r.email ?? ''),
+      recipientCount: sendTo.length,
       sentBy: 'system-cron',
       sentByEmail: 'system-cron',
       month: nextMonth,
@@ -262,7 +276,7 @@ export async function GET(request: NextRequest) {
     // The report to the admins (lib/email/runReport.ts): after the run, and
     // never an error. If the run throws part-way it reports the counts so far.
     const report = async (c: RunReport['counts'], finished: boolean) => {
-      const bounces = await findNotReached(sesAccess(process.env), recipients);
+      const bounces = await findNotReached(sesAccess(process.env), sendTo);
       if (bounces.state === 'checked') {
         await noteNotReached(adminDb, key, bounces.people.map((p) => p.userId)).catch((error) => {
           console.error('Could not note who was not reached:', error instanceof Error ? error.name : typeof error);
@@ -270,14 +284,14 @@ export async function GET(request: NextRequest) {
       }
       return sendRunReport(
         { db: adminDb, send: (message) => sendEmail({ ...message, config: smtpConfig }) },
-        { via: 'cron', month: nextMonth, year: yahrzeitYear, counts: c, withoutEmail, finished, bounces }
+        { via: 'cron', month: nextMonth, year: yahrzeitYear, counts: c, withoutEmail, finished, bounces, deadAddresses: dead }
       );
     };
-    let soFar: DeliveryCounts = { total: recipients.length, sent: 0, failed: 0, skipped: 0, errors: [] };
+    let soFar: DeliveryCounts = { total: sendTo.length, sent: 0, failed: 0, skipped: 0, errors: [] };
     let counts: DeliveryCounts;
     try {
       counts = await deliverToAll({
-        recipients,
+        recipients: sendTo,
         ledger: firestoreLedger(adminDb, key, 'cron', runId),
         send: (recipient) => sendEmail({ to: recipient.email, subject, html: htmlContent, config: smtpConfig }).then(() => {}),
         onProgress: (c, event) => {
@@ -295,7 +309,7 @@ export async function GET(request: NextRequest) {
     });
     const { sent, failed, skipped, errors } = counts;
     for (const line of errors) console.error(line);
-    console.log(`Birthday emails: ${sent} sent, ${failed} failed, ${skipped} already sent, of ${recipients.length}`);
+    console.log(`Birthday emails: ${sent} sent, ${failed} failed, ${skipped} already sent, of ${sendTo.length}`);
     const reported = await report(counts, true);
 
     return Response.json({
@@ -304,7 +318,8 @@ export async function GET(request: NextRequest) {
       month: monthName,
       birthdays: birthdays.length,
       yahrzeits: yahrzeits.length,
-      recipients: recipients.length,
+      recipients: sendTo.length,
+      notSentDeadAddress: dead.length,
       withoutEmail,
       sent,
       failed,

@@ -23,6 +23,7 @@
 import { sendErrorCode, type DeliveryCounts } from './delivery.ts';
 import type { MailerStore } from './recipients.ts';
 import type { BounceCheck, NotReached } from './bounces.ts';
+import { DEAD_REASON_TEXT, type DeadAddress } from './deadAddresses.ts';
 import { escapeHtml } from './templates.ts';
 import { usableEmail } from '../users/emails.ts';
 import { ADMIN_TABS } from '../screens.ts';
@@ -49,6 +50,8 @@ export interface RunReport {
   finished: boolean;
   /** Who it is not reaching, when that was looked up. */
   bounces?: BounceCheck;
+  /** Left out before sending: their address's domain takes no mail (lib/email/deadAddresses.ts). */
+  deadAddresses?: DeadAddress[];
 }
 
 const UNCHECKED: Record<'no-key' | 'no-region' | 'failed', string> = {
@@ -66,6 +69,15 @@ function notReachedHtml(list: NotReached[]): string {
     ${list.map((p) => `<li><strong>${escapeHtml(p.name)}</strong>, ${escapeHtml(p.email)}: ${p.complaint ? 'an earlier email was marked as spam' : 'the address does not work'}</li>`).join('\n    ')}
   </ul>
   <p style="color: #666;">Give each of them a current address in the directory and they get the next email. If an address listed here works again, remove it in the SES console, under Suppression list.</p>`;
+}
+
+/** The people the run left out because their address cannot receive mail. */
+function deadAddressesHtml(list: DeadAddress[]): string {
+  return `<p>Not sent to ${list.length === 1 ? 'this person' : 'these people'}: the address cannot receive mail, so the email would only bounce.</p>
+  <ul>
+    ${list.map((p) => `<li><strong>${escapeHtml(p.name)}</strong>, ${escapeHtml(p.email)}: ${escapeHtml(DEAD_REASON_TEXT[p.reason])}</li>`).join('\n    ')}
+  </ul>
+  <p style="color: #666;">Give each of them a current address in the directory and they get the next email.</p>`;
 }
 
 /** settings/mailerReport → reportTo if it lists anyone usable, else every admin's address. */
@@ -96,8 +108,9 @@ export function buildRunReport(report: RunReport): { subject: string; html: stri
     : `Cut short after ${sent + failed + skipped} of ${total}. The rest were not sent; a manual send from ${MAILER_TAB.label} sends to them and skips everyone already sent.`;
   const bounces = report.bounces;
   const missed = bounces?.state === 'checked' ? bounces.people : [];
+  const dead = report.deadAddresses ?? [];
   const subject = report.finished
-    ? `Monthly email report, ${month}: ${sent} sent${failed > 0 ? `, ${failed} failed` : ''}${missed.length > 0 ? `, not reaching ${people(missed.length)}` : ''}`
+    ? `Monthly email report, ${month}: ${sent} sent${failed > 0 ? `, ${failed} failed` : ''}${dead.length > 0 ? `, ${dead.length} not sent (address can't receive mail)` : ''}${missed.length > 0 ? `, not reaching ${people(missed.length)}` : ''}`
     : `Monthly email report, ${month}: cut short, ${sent} sent`;
   const rows: Array<[string, string]> = [
     ['Month', month],
@@ -107,6 +120,7 @@ export function buildRunReport(report: RunReport): { subject: string; html: stri
     ['Failed', String(failed)],
     ['Already sent (skipped)', String(skipped)],
     ...(report.withoutEmail > 0 ? [['No usable email address (not tried)', String(report.withoutEmail)] as [string, string]] : []),
+    ...(dead.length > 0 ? [["Address can't receive mail (not sent)", String(dead.length)] as [string, string]] : []),
     ...(bounces?.state === 'checked' ? [['Not reaching (counted as sent)', String(missed.length)] as [string, string]] : []),
     ...(bounces?.state === 'unchecked' && bounces.why !== 'not-ses' ? [['Not reaching', UNCHECKED[bounces.why]] as [string, string]] : []),
     ['Run', status],
@@ -115,7 +129,7 @@ export function buildRunReport(report: RunReport): { subject: string; html: stri
   <p>The monthly birthday email for <strong>${escapeHtml(month)}</strong> ${report.finished ? 'has been sent' : 'was cut short'}.</p>
   <table cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
     ${rows.map(([label, value]) => `<tr><td style="border-bottom: 1px solid #eee; color: #666;">${escapeHtml(label)}</td><td style="border-bottom: 1px solid #eee;"><strong>${escapeHtml(value)}</strong></td></tr>`).join('\n    ')}
-  </table>${missed.length > 0 ? `\n  ${notReachedHtml(missed)}` : ''}
+  </table>${dead.length > 0 ? `\n  ${deadAddressesHtml(dead)}` : ''}${missed.length > 0 ? `\n  ${notReachedHtml(missed)}` : ''}
   <p style="color: #666;">Who was sent what, and any errors, are in the email log: Admin &rarr; ${escapeHtml(MAILER_TAB.label)} &rarr; Email Logs (${escapeHtml(MAILER_TAB.path)}).</p>
 </div>`;
   return { subject, html };
