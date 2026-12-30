@@ -24,6 +24,7 @@ import {
   type WhitelistAnswer,
 } from '@/lib/auth-messages';
 import { SESSION_EXPIRED_EVENT, isSessionExpiredResponse } from '@/lib/api-client';
+import { resetReplyAction } from '@/lib/auth/password-reset-reply';
 import { SESSION_POLICY, clientSessionState, heartbeatDue, type SessionEndReason } from '@/lib/auth/session-policy';
 import {
   SESSION_STORAGE_KEYS,
@@ -718,7 +719,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function resetPassword(email: string) {
     setAuthError(null);
     try {
-      await sendPasswordResetEmail(auth, email);
+      // The site sends the email from its own address (lib/auth/password-reset.ts);
+      // Firebase's own email only when the site can't send mail itself.
+      const response = await fetch('/api/auth/password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const action = resetReplyAction(response.status, await response.json().catch(() => null));
+      if (action.kind === 'fallback') await sendPasswordResetEmail(auth, email);
+      else if (action.kind === 'error') throw new Error(action.message);
     } catch (error: unknown) {
       const errorMessage = errorInfo(error).message || 'Failed to send password reset email';
       setAuthError(errorMessage);

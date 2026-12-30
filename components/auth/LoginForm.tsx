@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAuth } from './AuthContext';
 import { familyConfig, isEnabled } from '@/family.config';
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/password';
+import { PASSWORD_RESET_SENT_MESSAGE } from '@/lib/auth/password-reset-reply';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password';
 
@@ -104,7 +105,7 @@ export default function LoginForm() {
 
     try {
       await resetPassword(email);
-      setResetMessage('Password reset email sent! Please check your inbox.');
+      setResetMessage(PASSWORD_RESET_SENT_MESSAGE);
       setTimeout(() => switchMode('signin'), 3000);
     } catch (err: unknown) {
       setLocalError((err instanceof Error && err.message) || 'Failed to send password reset email');
