@@ -35,7 +35,12 @@ export async function computeMemberGeo(
     } else if (step.action === 'lookup') {
       lookups++;
       try {
-        const point = await geocodePlace(db, step.query, deps);
+        let point = await geocodePlace(db, step.query, deps);
+        if (!point && step.query.fallback) {
+          lookups++;
+          point = await geocodePlace(db, step.query.fallback, deps);
+        }
+        // Keyed by the first query, so an unchanged place is kept next time without a lookup.
         if (point) geo[step.kind] = makePin(step.query, point);
       } catch (error) {
         failed.push(`${step.kind}: ${error instanceof Error ? error.message : String(error)}`);

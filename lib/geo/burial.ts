@@ -2,9 +2,13 @@
  * Burial details (cemetery, plot, the name on the stone) for yahrzeit visits.
  * Pure functions only, so they run under `node --test` and in scripts.
  *
- * The map pin for a burial is CITY level, like every other pin: it is
- * geocoded from city / region / country only, never from the cemetery name,
- * section or plot (see placeFromBurial).
+ * The map pin for a burial is CITY level, like every other pin. It is looked
+ * up from the cemetery's name with its town first, because a town's name alone
+ * can be ambiguous (two Mission Hills in California, miles apart) where the
+ * cemetery's is not; then from the town alone if the cemetery is not found.
+ * A cemetery is a public place, so its name is the only addition; the
+ * section, row and plot never leave, and the answer is rounded to city level
+ * either way (lib/geo/places.ts).
  */
 
 import type { BurialInfo, FamilyMember } from '@/types';
@@ -104,15 +108,27 @@ export function formatBurialPlot(b: BurialInfo | null | undefined): string {
     .join(', ');
 }
 
+interface BurialQuery {
+  key: string;
+  label: string;
+  text: string;
+  fallback?: { key: string; label: string; text: string };
+}
+
 /**
- * City-level geocoder query for a burial: city / region / country only, never
- * the cemetery name or plot. Needs a city.
+ * The geocoder query for a burial: "cemetery, city, region, country" when
+ * there is a cemetery, with the town alone as its fallback; otherwise the
+ * town. Needs a city. The label is always the town, as the map shows it.
  */
-export function burialPlaceQuery(b: BurialInfo | null | undefined): { key: string; label: string; text: string } | null {
+export function burialPlaceQuery(b: BurialInfo | null | undefined): BurialQuery | null {
   if (!b?.city || looksLikeStreet(b.city)) return null;
   const parts = [b.city, b.region, b.country].filter((p): p is string => !!p && !looksLikeStreet(p));
   const label = parts.join(', ');
-  return { key: normalizePlaceKey(parts), label, text: label };
+  const town = { key: normalizePlaceKey(parts), label, text: label };
+  const cemetery = tidy(b.cemetery ?? '');
+  if (!cemetery || looksLikeStreet(cemetery)) return town;
+  const withCemetery = [cemetery, ...parts];
+  return { key: normalizePlaceKey(withCemetery), label, text: withCemetery.join(', '), fallback: town };
 }
 
 /** Does a seed's free-text burial place agree with what the member has stored? */

@@ -92,3 +92,38 @@ test('geocodePlace caches "not found" too, but not failures', async () => {
   await assert.rejects(geocodePlace(db, placeFromText('Paris')!, { fetchImpl: down, waitForSlot: noWait }));
   assert.equal(calls, 3, 'a failed lookup is retried next time');
 });
+
+test('a burial pin comes from the cemetery when it is found, else from the town, keyed by the cemetery query', async () => {
+  const { computeMemberGeo } = await import('../../lib/geo/memberGeo.ts');
+  const { db } = fakeDb();
+  const asked: string[] = [];
+  const answers: Record<string, unknown[]> = {
+    'Eden Memorial Park, Mission Hills, CA, USA': [{ lat: '34.2694', lon: '-118.4672' }],
+    'Mission Hills, CA, USA': [{ lat: '34.6869', lon: '-120.4396' }],
+  };
+  const fakeFetch = (async (url: string) => {
+    const q = new URL(url).searchParams.get('q') ?? '';
+    asked.push(q);
+    return new Response(JSON.stringify(answers[q] ?? []), { status: 200 });
+  }) as unknown as typeof fetch;
+  const deps = { fetchImpl: fakeFetch, waitForSlot: noWait };
+  const member = (cemetery: string) => ({
+    deathDate: '2001-02-03', isDeceased: true,
+    burial: { cemetery, city: 'Mission Hills', region: 'CA', country: 'USA' },
+  });
+
+  const found = await computeMemberGeo(db, member('Eden Memorial Park'), deps);
+  assert.deepEqual(found.geo.burial, { key: 'eden memorial park, mission hills, ca, usa', label: 'Mission Hills, CA, USA', lat: 34.3, lng: -118.5 });
+  assert.deepEqual(asked, ['Eden Memorial Park, Mission Hills, CA, USA'], 'the town is not asked when the cemetery is found');
+
+  asked.length = 0;
+  const fallback = await computeMemberGeo(db, member('Unknown Cemetery'), deps);
+  assert.deepEqual(asked, ['Unknown Cemetery, Mission Hills, CA, USA', 'Mission Hills, CA, USA']);
+  assert.deepEqual(fallback.geo.burial, { key: 'unknown cemetery, mission hills, ca, usa', label: 'Mission Hills, CA, USA', lat: 34.7, lng: -120.4 });
+  assert.equal(fallback.lookups, 2);
+
+  asked.length = 0;
+  const again = await computeMemberGeo(db, { ...member('Eden Memorial Park'), geo: found.geo }, deps);
+  assert.equal(again.changed, false);
+  assert.deepEqual(asked, [], 'an unchanged burial keeps its pin without asking');
+});
