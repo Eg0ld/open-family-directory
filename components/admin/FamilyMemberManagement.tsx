@@ -203,7 +203,7 @@ export default function FamilyMemberManagement() {
                         {member.birthDate && (
                         <p>
                           🎂 Born: {parseLocalDate(member.birthDate).toLocaleDateString()}
-                          {age && ` (${age} years${member.deathDate ? ' at death' : ' old'})`}
+                          {age && ` (${age} ${age === 1 ? 'year' : 'years'}${member.deathDate ? ' at death' : ' old'})`}
                         </p>
                         )}
                         {member.deathDate && (
