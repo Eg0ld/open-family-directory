@@ -58,7 +58,10 @@ test('rows missing a name or a usable email are skipped, by row number only', ()
   assert.equal(plan.skipped.length, 5);
   assert.match(plan.skipped[0], /^Row 1: /);
   assert.match(plan.skipped[2], /^Row 3: .*not valid/);
-  assert.ok(!plan.skipped.join(' ').includes('example.com'), 'no addresses in messages');
+  assert.ok(
+    plan.skipped.every((message) => !message.includes('@') && !message.includes('not-an-email')),
+    'no addresses in messages'
+  );
 });
 
 test('an address already on the list is skipped, whichever field it is in', () => {

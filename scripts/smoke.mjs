@@ -65,7 +65,16 @@ const SERVER_ERROR = /⨯|\bError:|Unhandled|uncaught|ECONNREFUSED|FATAL/i;
 // with its <script> payloads removed, because every page carries Next's 404
 // template in its RSC payload, unrendered.
 const ERROR_PAGE = /Internal Server Error|Application error|This page could not be found/;
-const visible = (html) => html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+// Repeated until nothing changes, so a block that removing another one joins up is removed too; the end tag
+// may carry spaces or junk before its '>'.
+const visible = (html) => {
+  let previous;
+  do {
+    previous = html;
+    html = html.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, '');
+  } while (html !== previous);
+  return html;
+};
 
 if (!existsSync(join(ROOT, '.next', 'BUILD_ID'))) {
   console.error('smoke: no build found (.next/BUILD_ID). Run `npm run build` first.');
@@ -228,7 +237,9 @@ async function checkAuthFrame() {
     problems.push(`frame-src does not allow ${expected}`);
   }
   if (frameSrc.some((source) => source.includes('*'))) problems.push('frame-src has a wildcard');
-  if (!frameSrc.includes('https://accounts.google.com')) problems.push('frame-src does not allow https://accounts.google.com');
+  if (!frameSrc.some((source) => source === 'https://accounts.google.com')) {
+    problems.push('frame-src does not allow https://accounts.google.com');
+  }
   check(
     'CSP frame-src allows the auth host the browser bundle was built with',
     problems.length === 0,

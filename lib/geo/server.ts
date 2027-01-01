@@ -42,12 +42,17 @@ export async function refreshMemberGeo(memberId: string): Promise<void> {
       linked.docs.map((d: QueryDocumentSnapshot) => ({ id: d.id, address: (d.data() as Partial<User>).address })),
     );
     const { geo, changed, failed } = await computeMemberGeo(adminDb, member, { waitForSlot }, { linkedAddress });
-    if (failed.length) console.warn(`Geocoding ${memberId} incomplete:`, failed.join('; '));
+    if (failed.length) console.warn('Geocoding %s incomplete: %s', logLine(memberId), failed.join('; '));
     if (!changed) return;
     await ref.update({ geo: Object.keys(geo).length ? geo : FieldValue.delete() });
   } catch (error) {
-    console.error(`Geocoding ${memberId} failed:`, error);
+    console.error('Geocoding %s failed:', logLine(memberId), error);
   }
+}
+
+/** An id from a request, as one log line: a line break in it could forge an entry. */
+function logLine(value: string): string {
+  return value.replace(/\n|\r/g, '');
 }
 
 /** Refresh several members (e.g. both sides of a user-profile link change). Never throws. */

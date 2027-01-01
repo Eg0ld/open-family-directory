@@ -16,7 +16,8 @@ import { normalizeEmail } from '../auth/whitelist.ts';
 export const USER_EMAIL_FIELDS = ['email', 'email2', 'email3'] as const;
 export type UserEmailField = (typeof USER_EMAIL_FIELDS)[number];
 
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Each domain label excludes dots, so a long run of dots can't be split between the parts many ways (ReDoS).
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 export type UserEmailsResult =
   | { ok: true; emails: Partial<Record<UserEmailField, string>> }
