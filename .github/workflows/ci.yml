@@ -21,7 +21,7 @@ jobs:
           # Keep in step with package.json engines.node (24.x) and every other
           # workflow. firebase-admin/auth failed to load on Vercel's Node 22,
           # so production runs 24.
-          node-version: '24'
+          node-version: 26
           cache: npm
       # Fails when this PR's package-lock.json adds a registry version
       # published less than .npmrc's min-release-age (3 days) ago. `npm ci`
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: 26
           cache: npm
       # That outage's cause, checked before anything is built: the firebase
       # client split across two copies of @firebase/app (each package
@@ -116,7 +116,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: 26
           cache: npm
       - run: npm ci --prefer-offline --no-audit
       - run: npm run build
