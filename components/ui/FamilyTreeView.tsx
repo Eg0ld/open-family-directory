@@ -374,6 +374,10 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
     setExpandedPath(expandedPath.slice(0, index + 1));
   }
 
+  function ageText(age: number): string {
+    return `${age} ${age === 1 ? 'year' : 'years'} old`;
+  }
+
   function calculateAge(birthDate: string, deathDate?: string): number {
     const birth = parseLocalDate(birthDate);
     const end = deathDate ? parseLocalDate(deathDate) : new Date();
@@ -392,7 +396,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
       const line = memorialLine(gender);
       return marker ? `${marker} · ${line}` : line;
     }
-    return `${age} years old`;
+    return ageText(age);
   }
 
   function formatDate(dateString: string): string {
@@ -1491,7 +1495,7 @@ export default function FamilyTreeView({ viewMode, onViewModeChange }: FamilyTre
                     </div>
                     {!selectedPerson.deathDate && (
                       <span className="px-2 py-1 bg-emerald-100 text-emerald-700 text-sm rounded">
-                        {calculateAge(selectedPerson.birthDate)} years old
+                        {ageText(calculateAge(selectedPerson.birthDate))}
                       </span>
                     )}
                   </div>
