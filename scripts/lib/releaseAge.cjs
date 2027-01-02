@@ -153,7 +153,7 @@ function judge(packages, publishedAt, { now, days, exclude = [] }) {
  * @returns {string}
  */
 function packumentUrl(name) {
-  return REGISTRY + name.replace('/', '%2f');
+  return REGISTRY + name.replaceAll('/', '%2f');
 }
 
 module.exports = { MS_PER_DAY, parseNpmrc, registryPackages, addedPackages, isExcluded, judge, packumentUrl };

@@ -9,6 +9,10 @@
  * Usage:
  *   node scripts/seed-admin.mjs <email> [password] [firstName] [lastName]
  *
+ * SEED_ADMIN_PASSWORD, when set, gives the password without putting it on the command line, where other users
+ * on the machine can read it. With neither, the account gets a random password nobody sees, and the script
+ * prints a one-time link for choosing one.
+ *
  * Requires FIREBASE_ADMIN_* credentials in .env.local (see docs/deployment-config.md).
  */
 import { config as loadEnv } from 'dotenv';
@@ -28,7 +32,8 @@ if (!emailArg) {
 }
 
 const email = emailArg.toLowerCase().trim();
-const password = passwordArg || randomBytes(9).toString('base64url');
+const chosenPassword = passwordArg || process.env.SEED_ADMIN_PASSWORD || '';
+const password = chosenPassword || randomBytes(24).toString('base64url');
 const firstName = firstNameArg || 'Admin';
 const lastName = lastNameArg || 'User';
 
@@ -89,9 +94,12 @@ async function main() {
 
   console.log('\n✅ Admin ready.');
   console.log(`   Email:    ${email}`);
-  if (createdNew) {
-    console.log(`   Password: ${password}`);
-    console.log('   (Change this after first login.)');
+  if (createdNew && chosenPassword) {
+    console.log('   Password: the one you chose');
+  } else if (createdNew) {
+    const link = await auth.generatePasswordResetLink(email);
+    console.log('   Choose a password with this one-time link (it expires in an hour):');
+    console.log(`   ${link}`);
   } else {
     console.log('   Password: (unchanged — existing account)');
   }

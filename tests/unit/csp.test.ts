@@ -36,12 +36,14 @@ test('style-src carries no nonce (a nonce would switch its unsafe-inline off)', 
 
 test('what Google sign-in, Firebase and the map need is allowed', () => {
   const csp = directives(pageCsp({ nonce: NONCE, authDomain: AUTH_DOMAIN }));
-  assert.ok(csp.get('script-src')!.includes('https://apis.google.com'));
-  assert.ok(csp.get('frame-src')!.includes(`https://${AUTH_DOMAIN}`));
-  assert.ok(csp.get('frame-src')!.includes('https://accounts.google.com'));
-  assert.ok(csp.get('connect-src')!.includes('https://*.googleapis.com'));
-  assert.ok(csp.get('img-src')!.includes('https://tile.openstreetmap.org'));
-  assert.ok(csp.get('font-src')!.includes('https://fonts.gstatic.com'));
+  // Whole sources compared, never a substring of one.
+  const allows = (directive: string, source: string) => csp.get(directive)!.some((s) => s === source);
+  assert.ok(allows('script-src', 'https://apis.google.com'));
+  assert.ok(allows('frame-src', `https://${AUTH_DOMAIN}`));
+  assert.ok(allows('frame-src', 'https://accounts.google.com'));
+  assert.ok(allows('connect-src', 'https://*.googleapis.com'));
+  assert.ok(allows('img-src', 'https://tile.openstreetmap.org'));
+  assert.ok(allows('font-src', 'https://fonts.gstatic.com'));
 });
 
 test('frame-src is exactly the project\'s auth domain and accounts.google.com: no wildcard, no self', () => {
